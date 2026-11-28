@@ -13,6 +13,7 @@ package Go.Board is
       To_Move     : Color := Black;
       Black_Count : Natural := 0;   --  black stones on the board
       White_Count : Natural := 0;   --  white stones on the board
+      Last_Move   : Point_Or_None := No_Point;   --  for the page's mark
    end record;
 
    --  The stone counters match the cells.
@@ -21,7 +22,8 @@ package Go.Board is
    --  An empty board, Black to move.
    procedure Clear (P : out Position)
      with Post => Is_Valid (P) and then P.To_Move = Black
-                  and then P.Black_Count = 0 and then P.White_Count = 0;
+                  and then P.Black_Count = 0 and then P.White_Count = 0
+                  and then P.Last_Move = No_Point;
 
    function Cell_At (P : Position; Pt : Point) return Cell is
      (P.Cells (Pt));
@@ -36,6 +38,9 @@ package Go.Board is
 
    procedure Set_To_Move (P : in out Position; C : Color)
      with Post => P.To_Move = C and then Is_Valid (P);
+
+   procedure Set_Last_Move (P : in out Position; Pt : Point_Or_None)
+     with Post => P.Last_Move = Pt and then Is_Valid (P);
 
    --  Orthogonal neighbours that are on the board, in the order
    --  left, right, down, up (so a corner has 2, an edge 3, else 4).

@@ -38,4 +38,18 @@ package Go.Types is
    function Col_Of (P : Point) return Coord is (P mod Board_Size);
    function Row_Of (P : Point) return Coord is (P / Board_Size);
 
+
+   --  "No point" (no last move yet, a pass later).
+   No_Point : constant := -1;
+   subtype Point_Or_None is Integer range No_Point .. Point_Count - 1;
+
+   --  10 minutes per player, sudden death (Robert, 28 Nov 2026).
+   Default_Time_Ms : constant := 600_000;
+
+   --  Default komi in tenths of a point, area scoring: 6.5 up to 12x12,
+   --  7.5 from 13x13 (Robert: komi is a setting; this is the default).
+   Default_Komi_X10 : constant Natural :=
+     (case Board_Size is
+         when 2 .. 12 => 65,
+         when others  => 75);
 end Go.Types;

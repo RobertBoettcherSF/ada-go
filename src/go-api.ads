@@ -5,6 +5,7 @@
 --
 --  Points are Row * size + Col, with Col 0 = A and Row 0 = the bottom line.
 --  Stones: 0 empty, 1 black, 2 white. Colours: 0 black, 1 white.
+--  Sides in ce_clock and ce_stones: 0 black, 1 white. Clocks are in ms.
 --  Out-of-range arguments return -1; they never raise.
 package Go.API is
 
@@ -38,5 +39,27 @@ package Go.API is
 
    function Ce_Star_Point (I : Integer) return Integer
      with Export, Convention => C, External_Name => "ce_star_point";
+
+   function Ce_Komi_X10 return Integer
+     with Export, Convention => C, External_Name => "ce_komi_x10";
+   --  Default komi in tenths (65 = 6.5).
+
+   function Ce_Clock (Side : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_clock";
+   --  Milliseconds left. Item 2: the full 10 minutes, the clocks do not
+   --  run yet (legal play and flag fall are item 4).
+
+   function Ce_Last_Move return Integer
+     with Export, Convention => C, External_Name => "ce_last_move";
+   --  The last point played, or -1.
+
+   --  Position loading (tests, and later SGF replay): raw, no rules.
+   function Ce_Set_Stone (Pt : Integer; Stone : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_set_stone";
+   --  1 if done, 0 if the arguments were out of range.
+
+   function Ce_Set_Last_Move (Pt : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_set_last_move";
+   --  Pt in 0 .. points-1, or -1 to clear. 1 if done, else 0.
 
 end Go.API;

@@ -1,6 +1,6 @@
 # Web-safe Ada subset: checklist for the engine core
 
-Template from `ada-bot-brain` (`PRACTICES.md`, "Web-safe Ada subset"), ticked for `ada-go` at **v0.1**. The core is everything in `src/`. Native test programs (`tests/`) are not bound by this list.
+Template from `ada-bot-brain` (`PRACTICES.md`, "Web-safe Ada subset"), ticked for `ada-go` at **v0.2**. The core is everything in `src/`. Native test programs (`tests/`) are not bound by this list.
 
 - [x] No tasking
 - [x] No heap, allocators, or unbounded containers (`rg 'new |access' src` finds nothing; the smoke test allocates its one big record on the test side)

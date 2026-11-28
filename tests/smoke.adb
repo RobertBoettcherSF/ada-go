@@ -47,7 +47,7 @@ begin
    Put_Line ("Go smoke, board" & Size'Image & " x" & Size'Image);
 
    --  Go, Go.Types
-   Check (Major = 0 and then Minor = 1, "version 0.1");
+   Check (Major = 0 and then Minor = 2, "version 0.2");
    Check (Opponent (Black) = White and then Opponent (White) = Black,
           "Opponent");
    Check (Stone_Of (Black) = Black_Stone and then Stone_Of (White) = White_Stone,
@@ -108,6 +108,21 @@ begin
    Check (Is_Valid (P) and then Count (P, Black) = 0, "Clear repairs");
    Set_To_Move (P, White);
    Check (P.To_Move = White and then Is_Valid (P), "Set_To_Move");
+
+   --  Last move
+   Clear (P);
+   Check (P.Last_Move = No_Point, "no last move on a new board");
+   Set_Last_Move (P, To_Point (2, 3));
+   Check (P.Last_Move = To_Point (2, 3) and then Is_Valid (P), "Set_Last_Move");
+   Set_Last_Move (P, No_Point);
+   Check (P.Last_Move = No_Point, "last move cleared");
+   Set_Last_Move (P, To_Point (1, 1));
+   Clear (P);
+   Check (P.Last_Move = No_Point, "Clear forgets the last move");
+
+   --  Defaults
+   Check (Default_Time_Ms = Identity (600_000), "10 minutes");
+   Check (Default_Komi_X10 = (if Size < 13 then 65 else 75), "default komi");
 
    --  Neighbours
    declare
@@ -220,7 +235,7 @@ begin
 
    --  Go.API, the integer host ABI
    Go.API.Ce_Init;
-   Check (Go.API.Ce_Version = 1, "ce_version = 1 (0.1)");
+   Check (Go.API.Ce_Version = 2, "ce_version = 2 (0.2)");
    Check (Go.API.Ce_Board_Size = Board_Size, "ce_board_size");
    Check (Go.API.Ce_Side_To_Move = 0, "ce_side_to_move: black");
    Check (Go.API.Ce_Stones (0) = 0 and then Go.API.Ce_Stones (1) = 0,
@@ -238,6 +253,36 @@ begin
    if Star_Count > 0 then
       Check (Go.API.Ce_Star_Point (1) = Star_Point (1), "ce_star_point 1");
    end if;
+   Check (Go.API.Ce_Komi_X10 = Default_Komi_X10, "ce_komi_x10");
+   Check (Go.API.Ce_Clock (0) = 600_000 and then Go.API.Ce_Clock (1) = 600_000,
+          "ce_clock: 10 minutes each");
+   Check (Go.API.Ce_Clock (2) = -1 and then Go.API.Ce_Clock (-1) = -1,
+          "ce_clock rejects other sides");
+   Check (Go.API.Ce_Last_Move = -1, "ce_last_move: none");
+   Check (Go.API.Ce_Set_Stone (To_Point (1, 1), 1) = 1
+          and then Go.API.Ce_Set_Stone (To_Point (2, 1), 2) = 1,
+          "ce_set_stone accepts a stone");
+   Check (Go.API.Ce_Stone_At (To_Point (1, 1)) = 1
+          and then Go.API.Ce_Stone_At (To_Point (2, 1)) = 2
+          and then Go.API.Ce_Stones (0) = 1 and then Go.API.Ce_Stones (1) = 1,
+          "stones show in ce_stone_at and ce_stones");
+   Check (Go.API.Ce_Set_Stone (-1, 1) = 0
+          and then Go.API.Ce_Set_Stone (Point_Count, 1) = 0
+          and then Go.API.Ce_Set_Stone (0, 3) = 0
+          and then Go.API.Ce_Set_Stone (0, -1) = 0,
+          "ce_set_stone rejects bad arguments");
+   Check (Go.API.Ce_Set_Last_Move (To_Point (1, 1)) = 1
+          and then Go.API.Ce_Last_Move = To_Point (1, 1),
+          "ce_set_last_move");
+   Check (Go.API.Ce_Set_Last_Move (Point_Count) = 0
+          and then Go.API.Ce_Set_Last_Move (-2) = 0
+          and then Go.API.Ce_Last_Move = To_Point (1, 1),
+          "ce_set_last_move rejects bad points");
+   Check (Go.API.Ce_Set_Last_Move (-1) = 1 and then Go.API.Ce_Last_Move = -1,
+          "ce_set_last_move -1 clears");
+   Go.API.Ce_New_Game (777);
+   Check (Go.API.Ce_Stones (0) = 0 and then Go.API.Ce_Stone_At (To_Point (1, 1)) = 0,
+          "ce_new_game clears the board");
    Go.API.Ce_New_Game (12345);
    Check (Go.API.Ce_Seed = 12345, "ce_new_game keeps the seed");
    Go.API.Ce_Init;

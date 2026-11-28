@@ -1,6 +1,6 @@
-# ada-go — design draft 0.1
+# ada-go — design draft 0.2
 
-Status: draft 0.1 (28 Nov 2026, Europe/Berlin). Robert's answers are folded in; item 1 (skeleton) landed as **v0.1** (see §10). Repo: `RobertBoettcherSF/ada-go`, **public** (GitHub Pages + githack, from item 3). Built the same way as [ada-chess](https://github.com/RobertBoettcherSF/ada-chess) (v0.10 at the time of writing), following the `ada-bot-brain` rules.
+Status: draft 0.2 (28 Nov 2026, Europe/Berlin). Robert's answers are folded in; item 1 (skeleton) landed as **v0.1** (§10) and item 2 (shell page and wasm build) as **v0.2** (§11). Repo: `RobertBoettcherSF/ada-go`, **public** (GitHub Pages + githack, from item 3). Built the same way as [ada-chess](https://github.com/RobertBoettcherSF/ada-chess) (v0.10 at the time of writing), following the `ada-bot-brain` rules.
 
 ## 1. Goals
 
@@ -64,7 +64,7 @@ Robert sent a reference image of the look he wants: a standard **19×19** board,
 - stones: black and white discs with a subtle edge; a last-move mark; last-capture marks later;
 - page chrome stays in the plain grey Win95-ish style used for ada-chess; **no pink**.
 
-The image file itself (`ddf21e5a…b2d11.gif`) was **not on the box** when item 1 was built (the attachment folder held only the earlier chess zip), so the colour above comes from Robert's description and has not been sampled from the picture. It is also not committed; re-send it and item 2 will sample the exact colour and, if harmless, keep a copy under `ref/` (gitignored) for comparison only.
+The image file itself (`ddf21e5a…b2d11.gif`) never reached the box, so the colour above comes from Robert's description and has not been sampled from the picture (item 2 uses `#D2AA6E` as agreed). It is not committed. If he re-sends it, the colour can be sampled and, if harmless, a copy kept under `ref/` (gitignored) for comparison only.
 
 ## 6. Repo layout (mirrors ada-chess)
 
@@ -100,7 +100,7 @@ GNAT 12.3 with `gnat12.cgpr` and gprbuild for native; AdaWebPack 24 at `~/toolch
 ## 9. Items
 
 1. **Skeleton** (this one, **v0.1**): repo, MIT, README, DESIGN, WEB_SAFE, `Go.Types`, `Go.Board`, `Go.API`, native smoke.
-2. **Single-file HTML shell and wasm build**: board from §5 drawn from Ada, clocks, Auto toggles, NEW, Seed, Report/Debug placeholders, flags, stamp, `build.sh`.
+2. **Single-file HTML shell and wasm build** (**v0.2**, landed, §11): board from §5 drawn from the `ce_*` API, clocks, Auto toggles, NEW, Seed, Report/Debug, flags, stamp, `build.sh`.
 3. **Publish**: Pages from `main` `/docs`, two commits, curl checks, pinned githack link.
 4. **Legal play** (with its rules suite): place, capture, suicide, simple ko, pass, SGF list, play/pause, seeded random Auto, clicks, clocks, flag fall, replay.
 5. **19×19** (right after legal play): board size chosen at run time (9, 13, 19; `?size=`), `Position` at `Max_Board_Size`, 19×19 star points and komi default, rules suite run at all three sizes.
@@ -116,3 +116,11 @@ GNAT 12.3 with `gnat12.cgpr` and gprbuild for native; AdaWebPack 24 at `~/toolch
 - `src/go.ads` (version 0.1), `src/go-types.ads` (`Board_Size`, `Point`, `Coord`, `Color`, `Cell`), `src/go-board.ads/.adb` (`Position`, `Is_Valid`, `Clear`, `Set_Cell`, `Set_To_Move`, `Neighbour_Count`/`Neighbour`, `Star_Count`/`Star_Point`), `src/go-api.ads/.adb` (`ce_version`, `ce_init`, `ce_new_game`, `ce_seed`, `ce_board_size`, `ce_stone_at`, `ce_side_to_move`, `ce_stones`, `ce_star_count`, `ce_star_point`; −1 on bad input, never raises).
 - `tests/smoke.adb`: 45 checks at 9×9 (types, point maths, invariant, counters, neighbour geometry, star points, ABI). Warning-free with `-gnatwa -gnatwe` on GNAT 12.3 and 14.2; static runtime; passes with `Board_Size` 13 and 19 (45 checks), 7 (44) and 8 (42).
 - Not in v0.1 by design: placing/capturing (item 4), the page and wasm (item 2), publishing (item 3), the RNG and clocks.
+
+## 11. Item 2 as landed (v0.2, 28 Nov 2026)
+
+- **Core additions** (small, so the page has nothing to invent): `Go.Types.No_Point`, `Default_Time_Ms` (600 000), `Default_Komi_X10` (65 up to 12×12, 75 from 13×13); `Position.Last_Move` and `Set_Last_Move`; ABI `ce_komi_x10`, `ce_clock` (the full 10 minutes, the clocks do not run yet), `ce_last_move`, `ce_set_stone` and `ce_set_last_move` (raw position loading for tests and later SGF replay, no rules; they return 0 on bad arguments). Version 0.2; native smoke 62 checks.
+- **`build.sh`**: AdaWebPack 24 (`llvm-gcc --target=wasm32 -O2 -gnat2022 -gnatwa -gnatwe -gnatp`), `wasm-ld` with no binder, integer-only exports, 1 MiB stack, 16 MiB initial memory; fails if the module imports anything but `__gnat_put_exception`; never downloads. The stamp `vMAJOR.MINOR bYYYYMMDD-HHMM <sha>` (Berlin) goes into `docs/index.html` and `docs/version.txt`. The wasm is about 1.5 KB at 9×9.
+- **`web/template.html`**: one file, no assets. The board is an SVG built from `ce_board_size`, `ce_star_point`, `ce_stone_at`, `ce_last_move`: `#D2AA6E` wood, 1 px black lines (no heavier lines than the frame), black dots for the star points, coordinates on all four sides (A–T without I, rows from the bottom), stones with a soft radial shade, and a last-move ring (white on black, black on white, a small square on an empty point). It works at 9, 13 and 19 (checked at 19×19 on a temporary build). Chrome is the grey Win95 style of ada-chess, no pink; two clocks (Black left, White right) with a side-to-move marker; a moves panel and an engine panel that say plainly that play and search come later; **NEW**, a **Seed** field (`?seed=` sets the first game; a valid number typed there is used by the next NEW, otherwise a random seed); **Auto Black / Auto White** and **Debug** checkboxes (remembered, no effect until play and search exist); **Report** and **F9** write a `poncelet-report` v1 file (`ada-go-f9-v0.2-s<seed>-p0.json`, blob URL valid 5 minutes) with state, events and environment; en-GB / de / es / fr flags; reduced motion honoured; the stamp is shown in the footer; a stale-page banner reads `version.txt` from raw.githubusercontent.com (skipped on `file://`).
+- **Not in v0.2 by design**: clicks and legal play (item 4), sounds and the Sound off toggle (polish), the real Zobrist `state_hash` (item 4; the report says its placeholder hash is a JS FNV-1a of the board string), publishing (item 3).
+- **Tests**: `tools/smoke_web.py` (Playwright, headless Chromium) runs 91 checks over `file://` and a local server: wasm loaded, stamp format and equality with `version.txt`, 9×9 board with 9+9 lines and 5 star points on C3 G3 C7 G7 E5, coordinates, board colour, clocks, language switching, NEW and seeds, stones and last-move drawing (loaded through the ABI), report and F9 downloads, no pink, no horizontal overflow at 1100 and 390 px, no console errors.

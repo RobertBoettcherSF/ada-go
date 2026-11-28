@@ -17,7 +17,8 @@ package body Go.Board is
    procedure Clear (P : out Position) is
    begin
       P := (Cells => [others => Empty], To_Move => Black,
-            Black_Count => 0, White_Count => 0);
+            Black_Count => 0, White_Count => 0,
+            Last_Move => No_Point);
    end Clear;
 
    procedure Set_Cell (P : in out Position; Pt : Point; Value : Cell) is
@@ -39,6 +40,11 @@ package body Go.Board is
    begin
       P.To_Move := C;
    end Set_To_Move;
+
+   procedure Set_Last_Move (P : in out Position; Pt : Point_Or_None) is
+   begin
+      P.Last_Move := Pt;
+   end Set_Last_Move;
 
    function Neighbour_Count (Pt : Point) return Positive is
       Col : constant Coord := Col_Of (Pt);
