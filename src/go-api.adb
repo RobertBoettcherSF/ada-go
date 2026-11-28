@@ -5,6 +5,7 @@ with Go.Game;   use Go.Game;
 with Interfaces; use Interfaces;
 with Go.Score;
 with Go.Search;
+with Go.Fitness;
 
 package body Go.API is
 
@@ -30,6 +31,7 @@ package body Go.API is
    begin
       Next_Size := Default_Board_Size;
       New_Game (G, 0, Next_Size);
+      Go.Fitness.Reset_Weights;
       T.Used := 1;
       T.Pass_Now := True;
       T.Playouts := 0;
@@ -290,5 +292,39 @@ package body Go.API is
    function Ce_Search_Cand_Win (I : Integer) return Integer is
      (if I in 1 .. Go.Search.Cand_Count (T)
       then Go.Search.Win_Of (T, Go.Search.Cand_Node (T, I)) else -1);
+
+   function Ce_Search_Cand_Fit (I : Integer) return Integer is
+     (if I in 1 .. Go.Search.Cand_Count (T)
+      then Go.Search.Fit_Of (T, Go.Search.Cand_Node (T, I)) else 0);
+
+   function Ce_Fit_Of (Pt : Integer) return Integer is
+   begin
+      if Go.Search.Root_Children (T) = 0 then
+         return 0;
+      end if;
+      for C in T.Nodes (1).First .. T.Nodes (1).First + T.Nodes (1).Count - 1
+      loop
+         if T.Nodes (C).Mv = Pt then
+            return T.Nodes (C).Fit;
+         end if;
+      end loop;
+      return 0;
+   end Ce_Fit_Of;
+
+   function Ce_Best_Fit return Integer is (Go.Search.Best_Fit_Move (T));
+
+   procedure Ce_Set_Fast (On : Integer) is
+   begin
+      Set_Fast (G, On /= 0);
+   end Ce_Set_Fast;
+
+   function Ce_Fast return Integer is (B (G.Fast));
+
+   procedure Ce_Set_Fit_Greedy (On : Integer) is
+   begin
+      Set_Fit_Greedy (G, On /= 0);
+   end Ce_Set_Fit_Greedy;
+
+   function Ce_Fit_Greedy return Integer is (B (G.Fit_Greedy));
 
 end Go.API;

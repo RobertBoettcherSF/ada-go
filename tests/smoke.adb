@@ -14,6 +14,7 @@ with Go.Game;          use Go.Game;
 with Go.API;
 with Go.Score;
 with Go.Search;
+with Go.Fitness; use Go.Fitness;
 with Robert_Game;
 with Robert_Game_V4;
 with Ada.Calendar;     use Ada.Calendar;
@@ -457,7 +458,7 @@ procedure Smoke is
 
 begin
    Put_Line ("Go smoke (runtime board size: 9, 13, 19)");
-   Check (Major = 0 and then Minor = 5, "version 0.5");
+   Check (Major = 0 and then Minor = 6, "version 0.6");
    Check (Opponent (Black) = White and then Stone_Of (White) = White_Stone, "Opponent / Stone_Of");
    Check (Max_Points = Identity (361) and then Default_Board_Size = Identity (19),
           "storage for 19x19, default size 19");
@@ -725,7 +726,7 @@ begin
 
    --  the integer host ABI
    Go.API.Ce_Init;
-   Check (Go.API.Ce_Version = 5, "ce_version = 5 (0.5)");
+   Check (Go.API.Ce_Version = 6, "ce_version = 6 (0.6)");
    Check (Go.API.Ce_Board_Size = 19 and then Go.API.Ce_Komi_X10 = 75
           and then Go.API.Ce_Star_Count = 9, "ce_init: 19x19, komi 7.5, 9 stars");
    Check (Go.API.Ce_Set_Size (13) = 1 and then Go.API.Ce_Board_Size = 13
@@ -982,6 +983,20 @@ begin
       Check (Think_Playouts (G) = 5, "engine: Debug never raises a smaller setting");
       Set_Debug (G, False);
       Check (Think_Playouts (G) = 5 and then G.Playouts = 5, "engine: the playouts setting");
+      Set_Fast (G, True);
+      Check (Think_Playouts (G) = 5, "engine: Fast never raises a smaller setting");
+      Set_Playouts (G, 1000);
+      Check (Think_Playouts (G) = Fast_Playouts and then Think_Budget_Ms (G) = 0,
+             "engine: Fast: 250 playouts, no clock cap");
+      Set_Debug (G, True);
+      Check (Think_Playouts (G) = Debug_Playouts,
+             "engine: Debug wins over Fast (still 8 playouts)");
+      Set_Fit_Greedy (G, True);
+      Check (Think_Playouts (G) = 0 and then Think_Budget_Ms (G) = 0,
+             "engine: Fit greedy: 0 playouts, no clock cap");
+      Set_Fit_Greedy (G, False);
+      Set_Debug (G, False);
+      Set_Fast (G, False);
 
       --  MCTS against random: 20 seeded 9x9 games, alternating colours.
       declare
@@ -1068,6 +1083,202 @@ begin
       Go.API.Ce_Init;
    end;
    Suite ("api v0.5");
+
+   --  ------------------------------------------------------------------
+   --  v0.6: one fixture per fitness term, plus Fast / Fit-greedy ABI
+   --  ------------------------------------------------------------------
+   declare
+      FB    : Go.Search.Fast_Board;
+      Terms : Term_Values;
+      Fit   : Integer;
+      W0    : Weight_Set;
+      Yes   : Boolean;
+      Mv    : Integer;
+      Col, Row, Ln : Natural;
+
+      procedure Only (Id : Term_Id) is
+         W : Weight_Set := [others => 0];
+      begin
+         W (Id) := Default_Weights (Id);
+         Set_Weights (W);
+      end Only;
+
+      procedure Board is
+      begin
+         Go.Search.Load (FB, P);
+         Go.Search.Reset (Tr.S, 1);
+      end Board;
+
+      procedure Score (Col, Row : Coord) is
+      begin
+         Score_Terms (Tr.S, FB, To_Point (9, Col, Row), Terms, Fit);
+      end Score;
+   begin
+      Sz := 9;
+      Reset_Weights;
+      W0 := [others => 0];
+
+      --  T1 Capture: White D5 in atari, Black takes at D6.
+      Clear (P, 9);
+      Put (4, 4, White_Stone);
+      Put (3, 4, Black_Stone);
+      Put (5, 4, Black_Stone);
+      Put (4, 3, Black_Stone);
+      Board;
+      Only (Capture);
+      Score (4, 5);
+      Check (Terms (Capture) = 8 and then Fit = 8, "fit/T1 capture: +8 x 1");
+
+      --  T2 Escape: Black D5 in atari, plays D6.
+      Clear (P, 9);
+      Put (4, 4, Black_Stone);
+      Put (3, 4, White_Stone);
+      Put (5, 4, White_Stone);
+      Put (4, 3, White_Stone);
+      Board;
+      Only (Escape);
+      Score (4, 5);
+      Check (Terms (Escape) = 8 and then Fit = 8, "fit/T2 escape: +8 x 1");
+
+      --  T3 Self-atari: a 5-stone Black group with 2 liberties, plays
+      --  the inside one; the remaining liberty is (4, 6). Size after = 6.
+      Clear (P, 9);
+      Put (3, 5, Black_Stone);
+      Put (4, 5, Black_Stone);
+      Put (5, 5, Black_Stone);
+      Put (3, 4, Black_Stone);
+      Put (5, 4, Black_Stone);
+      Put (2, 5, White_Stone);
+      Put (6, 5, White_Stone);
+      Put (2, 4, White_Stone);
+      Put (6, 4, White_Stone);
+      Put (3, 6, White_Stone);
+      Put (5, 6, White_Stone);
+      Put (2, 3, White_Stone);
+      Put (3, 3, White_Stone);
+      Put (4, 3, White_Stone);
+      Put (5, 3, White_Stone);
+      Put (6, 3, White_Stone);
+      Board;
+      Only (Self_Atari);
+      Score (4, 4);
+      Check (Terms (Self_Atari) = -72 and then Fit = -72,
+             "fit/T3 self-atari: -12 x 6");
+      Is_Self_Atari (Tr.S, FB, To_Point (9, 4, 4), Yes);
+      Check (Yes, "fit/T3 Is_Self_Atari");
+
+      --  T4 Eye-fill: all four orthogonal neighbours are Black.
+      Clear (P, 9);
+      Put (3, 4, Black_Stone);
+      Put (5, 4, Black_Stone);
+      Put (4, 3, Black_Stone);
+      Put (4, 5, Black_Stone);
+      Board;
+      Only (Eye_Fill);
+      Score (4, 4);
+      Check (Terms (Eye_Fill) = -30 and then Fit = -30, "fit/T4 eye-fill: -30");
+
+      --  T5 Liberties after: centre 4, corner 2.
+      Clear (P, 9);
+      Board;
+      Only (Libs_After);
+      Score (4, 4);
+      Check (Terms (Libs_After) = 8 and then Fit = 8, "fit/T5 libs-after centre: +2 x 4");
+      Score (0, 0);
+      Check (Terms (Libs_After) = 4 and then Fit = 4, "fit/T5 libs-after corner: +2 x 2");
+
+      --  T6 Opening line (empty 9x9 is inside the window).
+      Only (Line);
+      Score (0, 0);
+      Check (Terms (Line) = -40, "fit/T6 1st line: -40");
+      Score (1, 1);
+      Check (Terms (Line) = -16, "fit/T6 2nd line: -16");
+      Score (2, 2);
+      Check (Terms (Line) = 12, "fit/T6 3rd line: +12");
+      Score (3, 3);
+      Check (Terms (Line) = 16, "fit/T6 4th line: +16");
+      Score (4, 4);
+      Check (Terms (Line) = 8, "fit/T6 5th line: +8");
+      Set_Weights (W0);
+      Score (0, 0);
+      Check (Terms (Line) = 0 and then Fit = 0, "fit/T6 off when Line weight is 0");
+
+      --  T7 Connect: two Black groups meet at D5.
+      Clear (P, 9);
+      Put (3, 4, Black_Stone);
+      Put (5, 4, Black_Stone);
+      Board;
+      Only (Connect);
+      Score (4, 4);
+      Check (Terms (Connect) = 4 and then Fit = 4, "fit/T7 connect: +4 x 1");
+
+      --  T8 Cut: two White groups share the liberty D5.
+      Clear (P, 9);
+      Put (3, 4, White_Stone);
+      Put (5, 4, White_Stone);
+      Board;
+      Only (Cut);
+      Score (4, 4);
+      Check (Terms (Cut) = 5 and then Fit = 5, "fit/T8 cut: +5");
+
+      --  T9 Last move: Manhattan 1 / 3 / 8.
+      Clear (P, 9);
+      Set_Last_Move (P, To_Point (9, 4, 4));
+      Board;
+      Only (Last);
+      Score (4, 5);
+      Check (Terms (Last) = 4 and then Fit = 4, "fit/T9 last, d=1: +4");
+      Score (4, 7);
+      Check (Terms (Last) = 2 and then Fit = 2, "fit/T9 last, d=3: +2");
+      Score (0, 0);
+      Check (Terms (Last) = 0 and then Fit = 0, "fit/T9 last, d=8: 0");
+
+      Reset_Weights;
+      New_Game (G, 1, 9);
+      Go.Search.Begin_Search (Tr, G, 1);
+      Check (Tr.Expand_At = 1, "search: Expand_At is 1");
+      Mv := Go.Search.Best_Fit_Move (Tr);
+      Check (Mv in 0 .. 80, "search: Best_Fit_Move is a point");
+      Col := Col_Of (9, Mv);
+      Row := Row_Of (9, Mv);
+      Ln := 1 + Natural'Min (Natural'Min (Col, 8 - Col), Natural'Min (Row, 8 - Row));
+      Check (Ln = 4, "search: Best_Fit on empty 9x9 is a 4th-line point");
+   end;
+   Suite ("fitness");
+
+   declare
+      Ch, Best, Fit0 : Integer;
+   begin
+      Go.API.Ce_Init;
+      Check (Go.API.Ce_Set_Size (9) = 1, "ce: 9x9 (v0.6)");
+      Go.API.Ce_New_Game (3);
+      Go.API.Ce_Set_Fast (1);
+      Check (Go.API.Ce_Fast = 1 and then Go.API.Ce_Think_Playouts = 250
+             and then Go.API.Ce_Think_Budget_Ms = 0,
+             "ce_set_fast: 250 playouts, no clock");
+      Go.API.Ce_Set_Debug (1);
+      Check (Go.API.Ce_Think_Playouts = 8, "ce: Debug wins over Fast");
+      Go.API.Ce_Set_Fit_Greedy (1);
+      Check (Go.API.Ce_Fit_Greedy = 1 and then Go.API.Ce_Think_Playouts = 0
+             and then Go.API.Ce_Think_Budget_Ms = 0,
+             "ce_set_fit_greedy: 0 playouts");
+      Go.API.Ce_Set_Fit_Greedy (0);
+      Go.API.Ce_Set_Debug (0);
+      Go.API.Ce_Set_Fast (0);
+      Check (Go.API.Ce_Fast = 0 and then Go.API.Ce_Fit_Greedy = 0
+             and then Go.API.Ce_Think_Playouts = 1000,
+             "ce: flags off restore the Think setting");
+      Ch := Go.API.Ce_Search_Begin (5);
+      Best := Go.API.Ce_Best_Fit;
+      Fit0 := Go.API.Ce_Fit_Of (Best);
+      Check (Ch = 81 and then Best in 0 .. 80
+             and then Go.API.Ce_Search_Cand_Fit (1) /= 0
+             and then Fit0 = Go.API.Ce_Fit_Of (Best)
+             and then Fit0 /= 0,
+             "ce_best_fit / ce_fit_of / ce_search_cand_fit");
+      Go.API.Ce_Init;
+   end;
+   Suite ("api v0.6");
    Ada.Text_IO.New_Line;
    if Failures = 0 then
       Put_Line ("smoke:" & Checks'Image & " ok");

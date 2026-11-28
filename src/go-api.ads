@@ -109,7 +109,7 @@ package Go.API is
 
    procedure Ce_Set_Debug (On : Integer)
      with Export, Convention => C, External_Name => "ce_set_debug";
-   --  Debug: Auto moves after 100 ms instead of 500 ms.
+   --  Debug: Auto at full speed, search capped at 8 playouts, no clock cap.
 
    function Ce_Debug return Integer
      with Export, Convention => C, External_Name => "ce_debug";
@@ -272,5 +272,32 @@ package Go.API is
 
    function Ce_Search_Cand_Win (I : Integer) return Integer
      with Export, Convention => C, External_Name => "ce_search_cand_win";
+
+   function Ce_Search_Cand_Fit (I : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_search_cand_fit";
+   --  Fitness of candidate I (1-based, by visits).
+
+   function Ce_Fit_Of (Pt : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_fit_of";
+   --  Fitness of Pt as a move in the current search root (0 if unknown).
+
+   function Ce_Best_Fit return Integer
+     with Export, Convention => C, External_Name => "ce_best_fit";
+   --  Highest-Fit root move (-1 pass). Used by ?engine=fit.
+
+   procedure Ce_Set_Fast (On : Integer)
+     with Export, Convention => C, External_Name => "ce_set_fast";
+   --  Fast test mode: 250 playouts, unpaced, no clock cap. Debug still
+   --  wins if both are on.
+
+   function Ce_Fast return Integer
+     with Export, Convention => C, External_Name => "ce_fast";
+
+   procedure Ce_Set_Fit_Greedy (On : Integer)
+     with Export, Convention => C, External_Name => "ce_set_fit_greedy";
+   --  Fitness-greedy: 0 playouts, play argmax Fit.
+
+   function Ce_Fit_Greedy return Integer
+     with Export, Convention => C, External_Name => "ce_fit_greedy";
 
 end Go.API;

@@ -32,6 +32,7 @@ package Go.Game is
    Default_Playouts : constant := 1_000;
    Max_Playouts     : constant := 1_000_000;
    Debug_Playouts   : constant := 8;
+   Fast_Playouts    : constant := 250;     --  unpaced Fast test mode (v0.6)
    Reserve_Ms       : constant := 10_000;   --  never planned into
 
    --  The boards seen in this game: an open-addressing set of Zobrist
@@ -75,6 +76,8 @@ package Go.Game is
       Running    : Boolean := False;
       Auto       : Per_Side := [others => False];
       Debug      : Boolean := False;
+      Fast       : Boolean := False;      --  Fast: 250 playouts, unpaced
+      Fit_Greedy : Boolean := False;      --  ?engine=fit: argmax Fit, 0 po
       Since      : Natural := 0;          --  ms since the last move
       Status     : Status_Code := Playing;
       End_Taken  : Boolean := False;
@@ -119,16 +122,17 @@ package Go.Game is
      (G.External and then G.Running and then G.Status = Playing
       and then G.Auto (G.Pos.To_Move));
 
-   --  Playouts for this move: the setting, capped by Debug_Playouts in
-   --  Debug.
-   function Think_Playouts (G : Game_State) return Positive is
-     (if G.Debug then Positive'Min (G.Playouts, Debug_Playouts)
-      else G.Playouts);
+   --  Playouts for this move. Precedence (v0.6): Fit_Greedy = 0, else
+   --  Debug caps at 8, else Fast caps at 250, else the Think setting.
+   --  0 means the host should play the highest-Fit legal root move
+   --  without running playouts.
+   function Think_Playouts (G : Game_State) return Natural;
 
    --  Time for this move (ms), simple and safe for sudden death: 5 % of
    --  the clock left, never planning into the last Reserve_Ms; below that a
-   --  floor of 50 ms (or a quarter of what is left). 0 in Debug (no limit:
-   --  the playout cap keeps it short).
+   --  floor of 50 ms (or a quarter of what is left). 0 in Debug, Fast and
+   --  Fit_Greedy (no clock cap: the playout cap, or greediness, keeps it
+   --  short).
    function Think_Budget_Ms (G : Game_State) return Natural;
 
    --  The search's move (Pass_Move to pass) for the side to move, with its
@@ -142,6 +146,8 @@ package Go.Game is
                           Accepted : out Boolean)
      with Pre => Is_Valid (G), Post => Is_Valid (G);
    procedure Set_Debug (G : in out Game_State; On : Boolean);
+   procedure Set_Fast (G : in out Game_State; On : Boolean);
+   procedure Set_Fit_Greedy (G : in out Game_State; On : Boolean);
 
    --  Play / pause; nothing to run once the game is over.
    procedure Toggle_Run (G : in out Game_State);

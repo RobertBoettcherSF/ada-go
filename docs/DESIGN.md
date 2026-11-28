@@ -1,6 +1,6 @@
-# ada-go — design draft 0.5
+# ada-go — design draft 0.6
 
-Status: draft 0.5 (28 Nov 2026, Europe/Berlin). Robert's answers are folded in; item 1 (skeleton) landed as **v0.1** (§10), item 2 (shell page and wasm build) as **v0.2** (§11), item 3 (publish) on the v0.2 page, item 4 (legal play, chess layout folded in) as **v0.3** (§12), items 5 and 6 (run-time board size, positional superko) together as **v0.4** (§13), and items 7 and 8 (scoring and game files, MCTS in a Web Worker) together as **v0.5** (§14). Repo: `RobertBoettcherSF/ada-go`, **public** (GitHub Pages + githack, from item 3). Built the same way as [ada-chess](https://github.com/RobertBoettcherSF/ada-chess) (v0.10 at the time of writing), following the `ada-bot-brain` rules.
+Status: draft 0.6 (28 Nov 2026, Europe/Berlin). Robert's answers are folded in; item 1 (skeleton) landed as **v0.1** (§10), item 2 (shell page and wasm build) as **v0.2** (§11), item 3 (publish) on the v0.2 page, item 4 (legal play, chess layout folded in) as **v0.3** (§12), items 5 and 6 (run-time board size, positional superko) together as **v0.4** (§13), items 7 and 8 (scoring and game files, MCTS in a Web Worker) together as **v0.5** (§14), and the v0.6 plan items 1–4 (Fast test mode, earlier expansion and progressive widening, heavier playouts, move fitness) together as **v0.6** (§15). Repo: `RobertBoettcherSF/ada-go`, **public** (GitHub Pages + githack, from item 3). Built the same way as [ada-chess](https://github.com/RobertBoettcherSF/ada-chess) (v0.10 at the time of writing), following the `ada-bot-brain` rules.
 
 ## 1. Goals
 
@@ -169,3 +169,48 @@ Robert's OK at 18:37 Berlin. His v0.4 report asked: "When game finishes should w
 - **ABI** additions: `ce_set_external`, `ce_set_playouts`, `ce_playouts`, `ce_think_pending`, `ce_think_playouts`, `ce_think_budget_ms`, `ce_engine_play`, `ce_search_begin/run/best/win/nodes/cands/cand_move/cand_visits/cand_win`, `ce_score_x10`, `ce_area`, `ce_ply_visits`, `ce_ply_win`. Report `ada_abi_version` 4. The wasm is about 18 KB.
 - **Robert's v0.4 game** (542 plies, two passes, result "?" in v0.4): replayed through v0.5 it scores **B+115.5** (area Black 242, White 119, komi 7.5). It is a fixture (`tests/robert_game_v4.ads`, `tests/games/v0.4-robert-542.txt`) in both smokes.
 - **Tests**: native smoke 342 checks, 0 warnings on GNAT 12.3 and 14.2, adding `rules/score` (empty board, even/komi control 36–36 with komi 0 / 6.5 / 7.5, a territory win, a seki with neutral shared liberties, a played-out two-pass result), `rules/robert-v0.4`, `search` (visit sums, candidates, determinism, superko at the root on Robert's v0.3 position, the root pass rule, a 3×3 search, playouts ending at every size, the engine hooks in `Go.Game`, the time budget) and **MCTS against random**: 20 seeded 9×9 games with 300 playouts per move, alternating colours: 20 won, by 21 points on average. Browser smoke 252 checks over `file://` and http, adding the worker, the thinking line and Think setting, the two Pause files and the two end files (names, 0.4 s gap, content), a timed Debug 19×19 engine game, Robert's v0.4 game scored on the page, the scored two-pass result by clicks, and `?engine=page`.
+
+## 15. v0.6 as landed (28 Nov 2026, Europe/Berlin)
+
+Robert's GO (28 Nov 2026, evening, Europe/Berlin): all nine fitness terms at the starting weights in `PLAN-v0.6-fitness.md`; a separate Fast / Fit-greedy mode; items 1–4 of the v0.6 plan together.
+
+### Search modes (the Debug / Fast decision)
+
+Debug's 8-playout cap is what Robert uses for quick self-play (~3.5 s for a 19×19 game) and what the browser smoke times. It cannot show strength, but retiring it would break that workflow. So Debug is **unchanged**: 8 playouts, unpaced, no clock cap; if Debug and Fast are both on, **Debug wins**.
+
+The "fast but meaningful" test mode is a separate **Fast** checkbox and `?fast=1`: 250 playouts, unpaced, no clock cap, no 500 ms Auto delay. A 19×19 game is meant to take about 15–20 s and already show whether capture, self-atari and first-line sense are working. Fast is not a silent change of Debug.
+
+`?engine=fit` is a third path: fitness-greedy, 0 playouts, the legal non-eye root child with the highest Fit is played. Precedence: **Fit greedy > Debug 8 > Fast 250 > Normal Think + clock**.
+
+### Search changes
+
+- `Expand_At` is 1 (was `1 + points/64`, so 6 on 19×19). A leaf grows children on its first visit.
+- Progressive widening: only the first `Wide = min(Count, 4 + Visits/16)` children, already sorted by Fit descending, are eligible for selection.
+- At most `Max_Branch` (96) children are stored, the best by Fit, so a long search cannot overflow the 262 144-node pool by expanding every legal point.
+- Among unvisited children in the Wide window, the highest Fit is tried first. Then integer UCT plus `Bonus = Fit * 8 / (Visits + 1)`. Value is a signed Integer (Fit may be negative). **No virtual visits**: `Best_Move` remains the most *real* visits, then Wins2, then the earlier node.
+- `Best_Fit_Move` is available for `?engine=fit`.
+
+### Heavier playouts
+
+The playout board keeps `Last_Move`, `Stone_Count`, and an incremental list of at most 8 atari points (rebuilt once per search and at the start of each playout). A playout ply first takes the best-Fit legal atari capture or escape in that list; otherwise it samples up to K=8 legal non-eye points and picks by integer roulette (`Weight = max(1, Fit − MinFit + 1)`), skipping self-atari when another legal point exists. If only self-atari remains, it passes. Eyes (with the diagonal rule) are still never filled.
+
+### Go.Fitness (all nine terms, starting weights)
+
+| Term | Weight | Meaning |
+| --- | --- | --- |
+| Capture | 8 | `+8 × size` (size capped at 32) |
+| Escape | 8 | `+8 × size` saved from atari, cancelled if the group stays in atari |
+| Self_Atari | 12 | `−12 × size` when `libs_after ≤ 1` and there is no capture |
+| Eye_Fill | 30 | `−30` when every orthogonal neighbour is our stone |
+| Libs_After | 2 | `+2 × min(4, libs)` when `libs_after ≥ 2` |
+| Line | 40 | Opening only (`Stone_Count < 2 × Size`): L1 −40, L2 −16, L3 +12, L4 +16, L5+ +8; a zero Line weight turns all of this off |
+| Connect | 4 | `+4 × (own adjacent groups − 1)` |
+| Cut | 5 | `+5` if the point is a liberty of two or more enemy groups |
+| Influence | 1 | `+1 × (own − enemy)` stones in Chebyshev radius 2 |
+| Last | 4 | Manhattan to the last move: ≤2 → +4, 3–4 → +2 |
+
+Pass scores 0. `Score_Move` is a procedure (it uses `Scratch` for floods). Weights live in the package and are reset by `ce_init` (the wasm has no elaboration).
+
+### ABI 5
+
+Added: `ce_search_cand_fit`, `ce_fit_of`, `ce_best_fit`, `ce_set_fast`, `ce_fast`, `ce_set_fit_greedy`, `ce_fit_greedy`. The thinking line and the side-file top-5 are `gtp playouts win_permille fit`. Report `ada_abi_version` 5, `search: mcts-uct-fit-v1`. `Think_Playouts` is a `Natural` (0 = greedy).

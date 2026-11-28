@@ -173,6 +173,7 @@ button { font: inherit; }
       <label><input type="checkbox" id="autoW" checked> <span data-t="autoWhite"></span></label>
       <label><input type="checkbox" id="autoB" checked> <span data-t="autoBlack"></span></label>
       <label data-title="debugTip"><input type="checkbox" id="dbgT"> <span data-t="debugMode"></span></label>
+      <label data-title="fastTip"><input type="checkbox" id="fastT"> <span data-t="fastMode"></span></label>
       <span class="tools">
         <button class="raised" id="btnReport" data-t="report" data-title="reportTip"></button>
         <button class="raised" id="btnSound" aria-pressed="false"></button>
@@ -247,8 +248,8 @@ window.addEventListener("unhandledrejection", (e) => errors.push({ kind: "promis
 const T = {
   "en-GB": {
     exit: "EXIT", new: "NEW", board: "BOARD", seedLbl: "Seed", seedPh: "random",
-    autoBlack: "Auto Black", autoWhite: "Auto White", debugMode: "Debug", report: "Report",
-    debugTip: "Debug: Auto plays at full speed (search capped at 8 playouts, no time limit, one redraw per frame)", sizeLbl: "Size", ans7: "Superko: that would repeat an earlier board position.", reportTip: "Write a report file (F9)",
+    autoBlack: "Auto Black", autoWhite: "Auto White", debugMode: "Debug", fastMode: "Fast", report: "Report",
+    debugTip: "Debug: Auto plays at full speed (search capped at 8 playouts, no time limit, one redraw per frame)", fastTip: "Fast: 250 playouts, unpaced, no clock cap (about 15–20 s for a 19×19 game). Debug, if on, still wins.", sizeLbl: "Size", ans7: "Superko: that would repeat an earlier board position.", reportTip: "Write a report file (F9)",
     soundOn: "Sound on", soundOff: "Sound off", pass: "Pass", resign: "Resign",
     players: "Black \u2013 White", level: "Limit", colBlack: "Black", colWhite: "White",
     noMoves: "No moves yet. Press \u25b6 or click the board.", blackToMove: "Black to play", whiteToMove: "White to play",
@@ -261,7 +262,7 @@ const T = {
     ans5: "The game is over.", ans6: "Go to the last move (\u25b6|) to play.",
     seed: "Seed", prisoners: "Prisoners", ko: "Ko", passes: "Passes", komi: "komi", rules: "area scoring",
     random: "random", of: "of", human: "human", score: "Score", thinking: "thinking",
-    noSearch: "MCTS: random playouts (no eye filling), area scoring, the most visited move is played.",
+    noSearch: "MCTS: fitness-guided playouts, area scoring, the most visited move is played (or the highest-Fit move in Fit mode).",
     winsB: "Black wins by %1", winsW: "White wins by %1", jigo: "Draw (jigo)", thinkLbl: "Think", thinkTip: "Playouts per move (the clock caps it: 5 % of the time left, 10 s reserve)", playouts: "playouts", win: "win", nodes: "nodes", searching: "searching", mcts: "MCTS", passRule: "pass: the board as it stands already wins, or no move is left", area: "area",
     blackThinking: "Black thinking\u2026", whiteThinking: "White thinking\u2026", resignAsk: "Resign for %1?",
     rpTitle: "Debug report (F9)", rpPrompt: "What did you expect?", download: "Download", cancel: "Cancel",
@@ -270,8 +271,8 @@ const T = {
   },
   de: {
     exit: "ENDE", new: "NEU", board: "BRETT", seedLbl: "Seed", seedPh: "zuf\u00e4llig",
-    autoBlack: "Auto Schwarz", autoWhite: "Auto Wei\u00df", debugMode: "Debug", report: "Bericht",
-    debugTip: "Debug: Auto spielt mit voller Geschwindigkeit (Suche auf 8 Playouts begrenzt, kein Zeitlimit, ein Neuzeichnen pro Bild)", sizeLbl: "Gr\u00f6\u00dfe", ans7: "Superko: das w\u00fcrde eine fr\u00fchere Brettstellung wiederholen.", reportTip: "Berichtsdatei schreiben (F9)",
+    autoBlack: "Auto Schwarz", autoWhite: "Auto Wei\u00df", debugMode: "Debug", fastMode: "Schnell", report: "Bericht",
+    debugTip: "Debug: Auto spielt mit voller Geschwindigkeit (Suche auf 8 Playouts begrenzt, kein Zeitlimit, ein Neuzeichnen pro Bild)", fastTip: "Schnell: 250 Playouts, ohne Tempo, ohne Zeitlimit (ein 19×19-Spiel in etwa 15–20 s). Debug bleibt vorrangig.", sizeLbl: "Gr\u00f6\u00dfe", ans7: "Superko: das w\u00fcrde eine fr\u00fchere Brettstellung wiederholen.", reportTip: "Berichtsdatei schreiben (F9)",
     soundOn: "Ton an", soundOff: "Ton aus", pass: "Passen", resign: "Aufgeben",
     players: "Schwarz \u2013 Wei\u00df", level: "Limit", colBlack: "Schwarz", colWhite: "Wei\u00df",
     noMoves: "Noch keine Z\u00fcge. \u25b6 dr\u00fccken oder aufs Brett klicken.", blackToMove: "Schwarz am Zug", whiteToMove: "Wei\u00df am Zug",
@@ -284,7 +285,7 @@ const T = {
     ans5: "Die Partie ist vorbei.", ans6: "Zum letzten Zug (\u25b6|) gehen, um zu spielen.",
     seed: "Seed", prisoners: "Gefangene", ko: "Ko", passes: "Passen", komi: "Komi", rules: "Fl\u00e4chenwertung",
     random: "zuf\u00e4llig", of: "von", human: "Mensch", score: "Wertung", thinking: "denkt",
-    noSearch: "MCTS: zuf\u00e4llige Playouts (kein Augenf\u00fcllen), Fl\u00e4chenwertung, der meistbesuchte Zug wird gespielt.",
+    noSearch: "MCTS: fitnessgef\u00fchrte Playouts, Fl\u00e4chenwertung, der meistbesuchte Zug wird gespielt (im Fit-Modus der mit der h\u00f6chsten Fit-Zahl).",
     winsB: "Schwarz gewinnt mit %1", winsW: "Wei\u00df gewinnt mit %1", jigo: "Unentschieden (Jigo)", thinkLbl: "Denken", thinkTip: "Playouts pro Zug (die Uhr begrenzt: 5 % der Restzeit, 10 s Reserve)", playouts: "Playouts", win: "Gewinn", nodes: "Knoten", searching: "sucht", mcts: "MCTS", passRule: "passen: das Brett gewinnt schon so, wie es steht, oder es bleibt kein Zug", area: "Fl\u00e4che",
     blackThinking: "Schwarz denkt\u2026", whiteThinking: "Wei\u00df denkt\u2026", resignAsk: "F\u00fcr %1 aufgeben?",
     rpTitle: "Debug-Bericht (F9)", rpPrompt: "Was hast du erwartet?", download: "Herunterladen", cancel: "Abbrechen",
@@ -293,8 +294,8 @@ const T = {
   },
   es: {
     exit: "SALIR", new: "NUEVA", board: "TABLERO", seedLbl: "Semilla", seedPh: "aleatoria",
-    autoBlack: "Auto Negras", autoWhite: "Auto Blancas", debugMode: "Depurar", report: "Informe",
-    debugTip: "Depurar: Auto juega a toda velocidad (b\u00fasqueda limitada a 8 playouts, sin l\u00edmite de tiempo, un redibujado por fotograma)", sizeLbl: "Tama\u00f1o", ans7: "Superko: eso repetir\u00eda una posici\u00f3n anterior del tablero.", reportTip: "Escribir un archivo de informe (F9)",
+    autoBlack: "Auto Negras", autoWhite: "Auto Blancas", debugMode: "Depurar", fastMode: "Rápido", report: "Informe",
+    debugTip: "Depurar: Auto juega a toda velocidad (b\u00fasqueda limitada a 8 playouts, sin l\u00edmite de tiempo, un redibujado por fotograma)", fastTip: "R\u00e1pido: 250 playouts, sin ritmo, sin l\u00edmite de reloj (unos 15\u201320 s en 19\u00d719). Depurar, si est\u00e1 activo, manda.", sizeLbl: "Tama\u00f1o", ans7: "Superko: eso repetir\u00eda una posici\u00f3n anterior del tablero.", reportTip: "Escribir un archivo de informe (F9)",
     soundOn: "Sonido s\u00ed", soundOff: "Sonido no", pass: "Pasar", resign: "Abandonar",
     players: "Negras \u2013 Blancas", level: "L\u00edmite", colBlack: "Negras", colWhite: "Blancas",
     noMoves: "A\u00fan no hay jugadas. Pulsa \u25b6 o haz clic en el tablero.", blackToMove: "Juegan negras", whiteToMove: "Juegan blancas",
@@ -307,7 +308,7 @@ const T = {
     ans5: "La partida ha terminado.", ans6: "Ve a la \u00faltima jugada (\u25b6|) para jugar.",
     seed: "Semilla", prisoners: "Prisioneros", ko: "Ko", passes: "Pases", komi: "komi", rules: "puntuaci\u00f3n por \u00e1rea",
     random: "aleatoria", of: "de", human: "humano", score: "Puntuaci\u00f3n", thinking: "pensando",
-    noSearch: "MCTS: playouts aleatorios (sin llenar ojos), puntuaci\u00f3n por \u00e1rea, se juega la jugada m\u00e1s visitada.",
+    noSearch: "MCTS: playouts guiados por fitness, puntuaci\u00f3n por \u00e1rea, se juega la jugada m\u00e1s visitada (o la de mayor Fit en modo Fit).",
     winsB: "Ganan negras por %1", winsW: "Ganan blancas por %1", jigo: "Empate (jigo)", thinkLbl: "Pensar", thinkTip: "Playouts por jugada (el reloj limita: 5 % del tiempo restante, 10 s de reserva)", playouts: "playouts", win: "victoria", nodes: "nodos", searching: "buscando", mcts: "MCTS", passRule: "pasa: el tablero tal como est\u00e1 ya gana, o no queda jugada", area: "\u00e1rea",
     blackThinking: "Negras pensando\u2026", whiteThinking: "Blancas pensando\u2026", resignAsk: "\u00bfAbandonar por %1?",
     rpTitle: "Informe de depuraci\u00f3n (F9)", rpPrompt: "\u00bfQu\u00e9 esperabas?", download: "Descargar", cancel: "Cancelar",
@@ -316,8 +317,8 @@ const T = {
   },
   fr: {
     exit: "QUITTER", new: "NOUVELLE", board: "GOBAN", seedLbl: "Graine", seedPh: "al\u00e9atoire",
-    autoBlack: "Auto Noir", autoWhite: "Auto Blanc", debugMode: "Debug", report: "Rapport",
-    debugTip: "Debug : Auto joue \u00e0 pleine vitesse (recherche limit\u00e9e \u00e0 8 playouts, sans limite de temps, un rendu par image)", sizeLbl: "Taille", ans7: "Superko : cela r\u00e9p\u00e9terait une position ant\u00e9rieure du goban.", reportTip: "\u00c9crire un fichier de rapport (F9)",
+    autoBlack: "Auto Noir", autoWhite: "Auto Blanc", debugMode: "Debug", fastMode: "Rapide", report: "Rapport",
+    debugTip: "Debug : Auto joue \u00e0 pleine vitesse (recherche limit\u00e9e \u00e0 8 playouts, sans limite de temps, un rendu par image)", fastTip: "Rapide : 250 playouts, sans cadence, sans limite d\u2019horloge (environ 15\u201320 s en 19\u00d719). Debug reste prioritaire.", sizeLbl: "Taille", ans7: "Superko : cela r\u00e9p\u00e9terait une position ant\u00e9rieure du goban.", reportTip: "\u00c9crire un fichier de rapport (F9)",
     soundOn: "Son activ\u00e9", soundOff: "Son coup\u00e9", pass: "Passer", resign: "Abandonner",
     players: "Noir \u2013 Blanc", level: "Limite", colBlack: "Noir", colWhite: "Blanc",
     noMoves: "Aucun coup. Appuyez sur \u25b6 ou cliquez sur le goban.", blackToMove: "Au tour du Noir", whiteToMove: "Au tour du Blanc",
@@ -330,7 +331,7 @@ const T = {
     ans5: "La partie est finie.", ans6: "Allez au dernier coup (\u25b6|) pour jouer.",
     seed: "Graine", prisoners: "Prisonniers", ko: "Ko", passes: "Passes", komi: "komi", rules: "d\u00e9compte par aire",
     random: "al\u00e9atoire", of: "sur", human: "humain", score: "Score", thinking: "r\u00e9fl\u00e9chit",
-    noSearch: "MCTS : playouts al\u00e9atoires (sans remplir d\u2019\u0153il), d\u00e9compte par aire, le coup le plus visit\u00e9 est jou\u00e9.",
+    noSearch: "MCTS : playouts guid\u00e9s par la fitness, d\u00e9compte par aire, le coup le plus visit\u00e9 est jou\u00e9 (ou celui de plus haute Fit en mode Fit).",
     winsB: "Le Noir gagne de %1", winsW: "Le Blanc gagne de %1", jigo: "Nulle (jigo)", thinkLbl: "R\u00e9flexion", thinkTip: "Playouts par coup (l\u2019horloge limite : 5 % du temps restant, 10 s de r\u00e9serve)", playouts: "playouts", win: "gain", nodes: "n\u0153uds", searching: "cherche", mcts: "MCTS", passRule: "passe : le goban tel quel gagne d\u00e9j\u00e0, ou il ne reste aucun coup", area: "aire",
     blackThinking: "Le Noir r\u00e9fl\u00e9chit\u2026", whiteThinking: "Le Blanc r\u00e9fl\u00e9chit\u2026", resignAsk: "Abandonner pour %1 ?",
     rpTitle: "Rapport de d\u00e9bogage (F9)", rpPrompt: "Qu\u2019attendiez-vous ?", download: "T\u00e9l\u00e9charger", cancel: "Annuler",
@@ -346,6 +347,9 @@ const tr = (k) => T[lang][k];
 let soundOn = store.get("sound", true);
 let flipped = store.get("flipped", false);
 let debugMode = store.get("debugMode", false);
+const qs = new URLSearchParams(location.search);
+let fastMode = qs.get("fast") === "1" || store.get("fastMode", false);
+let fitGreedy = qs.get("engine") === "fit";
 const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true) };
 const urlPlayouts = Number(new URLSearchParams(location.search).get("playouts"));
 const URL_PLAYOUTS = Number.isInteger(urlPlayouts) && urlPlayouts >= 1 && urlPlayouts <= 1000000 ? urlPlayouts : 0;
@@ -398,6 +402,8 @@ function newGame() {
   ada.ce_set_auto(0, auto.black ? 1 : 0);
   ada.ce_set_auto(1, auto.white ? 1 : 0);
   ada.ce_set_debug(debugMode ? 1 : 0);
+  ada.ce_set_fast(fastMode ? 1 : 0);
+  ada.ce_set_fit_greedy(fitGreedy ? 1 : 0);
   ada.ce_set_external(1);                 // the host searches (worker, or page fallback)
   ada.ce_set_playouts(playouts);
   gameId++; plyInfo = {}; cancelJob(); shownProgress = null;
@@ -602,7 +608,7 @@ function drawStatus() {
   drawEngine();
 }
 const moveNo = (p) => Math.ceil(p / 2) + (p % 2 ? ". " : "... ");
-const candText = (c) => c.map((x) => gtp(x[0]) + " " + x[1] + " " + (x[2] / 10).toFixed(1) + "%").join(" | ");
+const candText = (c) => c.map((x) => gtp(x[0]) + " " + x[1] + " " + (x[2] / 10).toFixed(1) + "%" + (x[3] !== undefined ? " fit " + x[3] : "")).join(" | ");
 function drawEngine() {
   const n = ada.ce_plies();
   const autoNow = ada.ce_running() === 1 && ada.ce_status() === 0 && !ended && (ada.ce_side_to_move() === 0 ? auto.black : auto.white);
@@ -717,10 +723,12 @@ async function runSearch(a, m, progress, cancelled, yieldNow) {
   let done = 0, chunk = 16, lastP = t0;
   const read = () => {
     const cands = [];
-    for (let i = 1; i <= a.ce_search_cands(); i++) cands.push([a.ce_search_cand_move(i), a.ce_search_cand_visits(i), a.ce_search_cand_win(i)]);
-    return { best: a.ce_search_best(), win: a.ce_search_win(), visits: a.ce_search_run(0), choices: ch,
+    for (let i = 1; i <= a.ce_search_cands(); i++) cands.push([a.ce_search_cand_move(i), a.ce_search_cand_visits(i), a.ce_search_cand_win(i), a.ce_search_cand_fit(i)]);
+    const best = (m.playouts === 0) ? a.ce_best_fit() : a.ce_search_best();
+    return { best, win: a.ce_search_win(), visits: a.ce_search_run(0), choices: ch,
              nodes: a.ce_search_nodes(), cands, ms: Math.round(performance.now() - t0) };
   };
+  if (m.playouts === 0) return read();
   while (ch > 0 && done < m.playouts) {
     const s0 = performance.now();
     done = a.ce_search_run(Math.min(chunk, m.playouts - done));
@@ -899,6 +907,11 @@ $("dbgT").onchange = () => {
   click(); debugMode = $("dbgT").checked; store.set("debugMode", debugMode);
   ada.ce_set_debug(debugMode ? 1 : 0); event("debug_mode", { on: debugMode }); cancelJob(); driveEngine(); drawGame();
 };
+$("fastT").checked = fastMode;
+$("fastT").onchange = () => {
+  click(); fastMode = $("fastT").checked; store.set("fastMode", fastMode);
+  ada.ce_set_fast(fastMode ? 1 : 0); event("fast_mode", { on: fastMode }); cancelJob(); driveEngine(); drawGame();
+};
 $("sizeSel").value = String(boardSize);
 $("sizeSel").onchange = () => {
   click(); boardSize = Number($("sizeSel").value); store.set("size", boardSize);
@@ -937,7 +950,7 @@ function buildReport(reason, expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-go", version: ada.ce_version(), ada_abi_version: 4, search: "mcts-uct-v1", mode: engineMode, playouts: ada.ce_playouts() },
+    engine: { name: "ada-go", version: ada.ce_version(), ada_abi_version: 5, search: "mcts-uct-fit-v1", mode: engineMode, playouts: ada.ce_playouts(), fast: fastMode, fit_greedy: fitGreedy, debug: debugMode },
     game: { id: "ada-go", version: STAMP.split(" ")[0] },
     reason,
     created_at: new Date().toISOString(),
@@ -969,7 +982,7 @@ function sideFile(side, reason) {
     const row = [p, ada.ce_ply_ms(p), ada.ce_ply_choices(p), gtp(ada.ce_ply_move(p))];
     if (ada.ce_ply_auto(p)) {
       const info = plyInfo[p];
-      row.push(ada.ce_ply_visits(p), ada.ce_ply_win(p), info ? info.cands.map((x) => gtp(x[0]) + " " + x[1] + " " + x[2]).join("|") : "");
+      row.push(ada.ce_ply_visits(p), ada.ce_ply_win(p), info ? info.cands.map((x) => gtp(x[0]) + " " + x[1] + " " + x[2] + (x[3] !== undefined ? " " + x[3] : "")).join("|") : "");
     }
     th.push(row);
   }
@@ -981,10 +994,10 @@ function sideFile(side, reason) {
     events: { items: [], dropped: 0 }, errors: errors.slice(0, 5),
     environment: { ua: navigator.userAgent, lang },
     custom: { side: c, res: resultRE() || "", why: STATUS_NAMES[st], auto: side ? auto.white : auto.black,
-      left: ada.ce_clock(side), debug: debugMode, mode: engineMode + "-playouts-" + ada.ce_playouts(),
+      left: ada.ce_clock(side), debug: debugMode, fast: fastMode, fit_greedy: fitGreedy, mode: engineMode + "-playouts-" + ada.ce_playouts(),
       size: N(), komi_x10: ada.ce_komi_x10(), score_x10: ada.ce_score_x10(), area: { b: ada.ce_area(0), w: ada.ce_area(1) },
       tot_ms: th.reduce((t, r) => t + r[1], 0),
-      th_fmt: "ply,think_ms,choices,gtp[,playouts,win_permille,top5 'gtp playouts win_permille|..']", th },
+      th_fmt: "ply,think_ms,choices,gtp[,playouts,win_permille,top5 'gtp playouts win_permille fit|..']", th },
   };
 }
 function download(name, text) {

@@ -51,6 +51,8 @@ package body Go.Game is
       G.Running := False;
       G.Auto := [others => False];
       G.Debug := False;
+      G.Fast := False;
+      G.Fit_Greedy := False;
       G.Since := 0;
       G.Status := Playing;
       G.End_Taken := False;
@@ -77,11 +79,24 @@ package body Go.Game is
       G.Playouts := Positive'Min (N, Max_Playouts);
    end Set_Playouts;
 
+   function Think_Playouts (G : Game_State) return Natural is
+   begin
+      if G.Fit_Greedy then
+         return 0;
+      elsif G.Debug then
+         return Natural'Min (G.Playouts, Debug_Playouts);
+      elsif G.Fast then
+         return Natural'Min (G.Playouts, Fast_Playouts);
+      else
+         return G.Playouts;
+      end if;
+   end Think_Playouts;
+
    function Think_Budget_Ms (G : Game_State) return Natural is
       Left : constant Natural := G.Clock (G.Pos.To_Move);
       B    : Natural := Left / 20;
    begin
-      if G.Debug then
+      if G.Debug or else G.Fast or else G.Fit_Greedy then
          return 0;
       end if;
       if Left < Reserve_Ms + B then
@@ -99,6 +114,16 @@ package body Go.Game is
    begin
       G.Debug := On;
    end Set_Debug;
+
+   procedure Set_Fast (G : in out Game_State; On : Boolean) is
+   begin
+      G.Fast := On;
+   end Set_Fast;
+
+   procedure Set_Fit_Greedy (G : in out Game_State; On : Boolean) is
+   begin
+      G.Fit_Greedy := On;
+   end Set_Fit_Greedy;
 
    procedure Toggle_Run (G : in out Game_State) is
    begin
@@ -277,7 +302,8 @@ package body Go.Game is
       G.Since := (if G.Since > Default_Time_Ms then G.Since
                   else G.Since + Dt);
       if G.Auto (C) and then not G.External
-        and then G.Since >= (if G.Debug then Debug_Delay_Ms
+        and then G.Since >= (if G.Debug or else G.Fast or else G.Fit_Greedy
+                             then Debug_Delay_Ms
                              else Auto_Delay_Ms)
       then
          Auto_Move (G);
