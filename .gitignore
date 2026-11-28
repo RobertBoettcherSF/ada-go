@@ -1,0 +1,4 @@
+obj/
+*.wasm
+!docs/*.wasm
+ref/
