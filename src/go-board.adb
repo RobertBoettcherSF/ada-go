@@ -18,7 +18,8 @@ package body Go.Board is
    begin
       P := (Cells => [others => Empty], To_Move => Black,
             Black_Count => 0, White_Count => 0,
-            Last_Move => No_Point);
+            Last_Move => No_Point, Ko => No_Point, Passes => 0,
+            Prisoners => [others => 0]);
    end Clear;
 
    procedure Set_Cell (P : in out Position; Pt : Point; Value : Cell) is

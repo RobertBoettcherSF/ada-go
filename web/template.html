@@ -5,8 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ada-go</title>
 <style>
+/* Layout, chrome and colours follow ada-chess v0.10 (reference/template.html):
+   Win95 panels, clocks top right, scoresheet, engine box, nav under the board,
+   command bar at the bottom. The board itself is a tan Go board (D-021). */
 :root {
-  --bd: min(640px, calc(100vh - 150px), calc(100vw - 36px));
+  --bd: min(540px, calc(100vh - 220px));
   --win: #d4d0c8; --hi: #ffffff; --lo: #808080; --dk: #404040;
   --wood: #d2aa6e;
 }
@@ -16,38 +19,73 @@ button { font: inherit; }
 .raised { background: var(--win); border: 2px solid; border-color: var(--hi) var(--dk) var(--dk) var(--hi); }
 .sunken { background: var(--win); border: 2px solid; border-color: var(--lo) var(--hi) var(--hi) var(--lo); }
 #app { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 10px;
-  max-width: 1100px; margin: 8px auto; padding: 10px; }
+  max-width: 1060px; margin: 8px auto; padding: 10px; }
 #left { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 #boardwrap { padding: 4px; position: relative; }
-#board { display: block; width: var(--bd); height: var(--bd); border: 1px solid #000; }
+#thinkOv { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  background: rgba(0, 0, 0, .72); color: #fff; font-weight: bold; padding: 5px 14px; border: 1px solid #fff;
+  border-radius: 3px; white-space: nowrap; display: none; }
+#thinkOv.show { display: block; }
+#board { display: block; width: var(--bd); height: var(--bd); border: 1px solid #000; transition: opacity .15s; touch-action: manipulation; }
+#board.fading { opacity: .25; }
+#board.human { cursor: pointer; }
 #board .bg { fill: var(--wood); }
 #board .ln { stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
 #board .frame { stroke: #000; stroke-width: 1.6; fill: none; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
 #board .star { fill: #000; }
-#board .coord { fill: #3a2a10; font: 13px "DejaVu Sans", Verdana, Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
+#board .coord { fill: #3a2a10; font: 13px "DejaVu Sans", Verdana, Arial, sans-serif; text-anchor: middle; dominant-baseline: central; user-select: none; }
 #board .stone.b { fill: url(#gB); stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; }
 #board .stone.w { fill: url(#gW); stroke: #555; stroke-width: 1; vector-effect: non-scaling-stroke; }
 #board .last { fill: none; stroke-width: 2.2; vector-effect: non-scaling-stroke; }
 #board .last.on-b { stroke: #fff; } #board .last.on-w { stroke: #000; }
-#board .last.on-e { stroke: #000; }
-#status { padding: 6px 10px; width: 100%; min-height: 34px; }
-#right { display: flex; flex-direction: column; gap: 10px; min-width: 260px; }
+#board .ko { fill: none; stroke: #1050d0; stroke-width: 2; vector-effect: non-scaling-stroke; }
+#board #ghost { pointer-events: none; opacity: .45; }
+#nav { display: flex; gap: 0; }
+#nav button { width: 38px; height: 32px; padding: 0; font-size: 16px; }
+#nav button:disabled { color: #808080; }
+#nav #btnPass, #nav #btnResign { width: auto; padding: 0 8px; font-size: 12px; margin-left: 8px; }
+#nav #btnResign { margin-left: 4px; }
+#status { width: calc(var(--bd) + 10px); min-height: 56px; padding: 6px 8px; }
+#status .fen { font: 11px/1.2 "DejaVu Sans Mono", Consolas, monospace; color: #333; overflow-wrap: anywhere; margin-top: 3px; }
+#status .note { color: #a00000; font-weight: bold; }
+#right { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 #clocks { display: flex; align-items: center; justify-content: space-around; padding: 10px 8px; gap: 6px; }
 .ind { width: 10px; height: 10px; border: 1px solid #000; background: transparent; flex: none; }
 .ind.on { background: #000; box-shadow: 0 0 0 2px var(--win), 0 0 0 3px #000; }
 .clock { background: #000; font: bold 30px/1 "DejaVu Sans Mono", Consolas, "Courier New", monospace;
-  padding: 8px 12px; min-width: 6.4ch; text-align: center; border: 1px solid #000; }
-.clock.b { color: #00e000; } .clock.w { color: #ffff00; }
-.who { text-align: center; font-weight: bold; font-size: 12px; }
-#moves { flex: 1; min-height: 150px; display: flex; flex-direction: column; background: #c8c8c8; }
-#moves .hd { display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; background: #000080; color: #fff; }
-#moves .body { flex: 1; padding: 8px; color: #333; background: #fffef6; }
-#engine { padding: 8px 10px; display: grid; gap: 6px; }
-#engine .box { padding: 3px 8px; }
+  padding: 8px 12px; border: 2px solid; border-color: var(--lo) var(--hi) var(--hi) var(--lo); letter-spacing: 1px; }
+.clock.w { color: #ffff00; } .clock.b { color: #00e000; }
+#moves { flex: 1; min-height: 190px; display: flex; flex-direction: column; background: #c8c8c8; }
+#moves .hd { text-align: center; padding: 4px; background: var(--win); border-bottom: 1px solid var(--lo); }
+#moves .hd b { display: block; }
+#moves .body { flex: 1; position: relative; min-height: 150px; overflow: hidden; color: #555; }
+#moveBody { position: absolute; inset: 0; overflow-y: auto; color: #000; padding: 4px 6px; }
+#moveBody .empty { color: #555; }
+#moveBody .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: start; }
+#moveBody .pair + .pair { margin-top: 6px; }
+#moveBody table.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; background: #fffef6;
+  font: 13px/1.25 "DejaVu Sans", Verdana, sans-serif; }
+#moveBody .sheet th, #moveBody .sheet td { border: 1px solid #8a8a8a; padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#moveBody .sheet th { background: #dcdcdc; font-weight: bold; text-align: left; font-size: 12px;
+  position: sticky; top: 0; z-index: 1; box-shadow: 0 1px 0 #8a8a8a; }
+#moveBody .sheet col.n { width: 2.4em; }
+#moveBody .sheet td.no { text-align: right; color: #444; background: #f0efe6; }
+#moveBody .sheet td.mv { cursor: pointer; }
+#moveBody .sheet td.mv:hover { background: #e8e4c8; }
+#moveBody .sheet td.mv.cur { background: #3a5fa8; color: #fff; font-weight: bold; }
+#moveBody .sheet tr.last td.no { color: #000; font-weight: bold; }
+#moveBody .res { display: block; font-weight: bold; margin: 6px 0 2px; text-align: center; }
+#moveBody .sheet td.resrow { text-align: center; font-weight: bold; background: #fff3b0; white-space: normal; }
+#engine { padding: 10px; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: start; }
+#engine .box { padding: 3px 8px; text-align: center; }
 #engine .name { font-weight: bold; }
-#bar { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px; }
-#bar .cmd { padding: 4px 12px; cursor: pointer; font-weight: bold; }
+#engine .best { grid-column: 1; text-align: center; }
+#engine .line { grid-column: 1 / span 2; min-height: 70px; padding: 6px 10px; text-align: left; }
+#engLine .cands { font: 12px/1.4 "DejaVu Sans Mono", Consolas, monospace; color: #333; margin-top: 2px; }
+#bar { grid-column: 1 / span 2; display: flex; align-items: stretch; gap: 4px; padding: 2px; }
+#bar .cmd { display: flex; align-items: center; gap: 6px; padding: 2px 10px 2px 6px; font-size: 12px; font-weight: bold; cursor: pointer; }
 #bar .cmd:active { border-color: var(--dk) var(--hi) var(--hi) var(--dk); }
+.cmd svg { width: 26px; height: 22px; }
 #seedBox { display: flex; align-items: center; gap: 4px; padding: 2px 6px; font-size: 12px; font-weight: bold; }
 #seedBox input { width: 8.5em; font: inherit; font-weight: normal; padding: 1px 3px; border: 1px solid #808080; background: #fff; }
 #autobar { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 4px 8px; }
@@ -61,12 +99,22 @@ button { font: inherit; }
 #foot code { background: #e8e8e8; padding: 1px 5px; }
 #banner { display: none; background: #ffffc0; border-bottom: 2px solid #c0a000; padding: 6px 10px; text-align: center; }
 #banner.show { display: block; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; align-items: center; justify-content: center; z-index: 10; }
+.modal.show { display: flex; }
+.dlg { width: min(460px, 94vw); padding: 0; }
+.dlg .tt { background: #000080; color: #fff; font-weight: bold; padding: 3px 6px; }
+.dlg .bd { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.dlg textarea { width: 100%; min-height: 80px; font: inherit; }
+.dlg .bt { display: flex; justify-content: flex-end; gap: 8px; }
+.dlg .bt button { min-width: 90px; }
 @media (max-width: 899px) {
-  :root { --bd: min(640px, calc(100vw - 36px)); }
+  :root { --bd: min(540px, calc(100vw - 36px)); }
   #app { grid-template-columns: 1fr; padding: 6px; gap: 8px; margin: 0 auto; }
-  #bar { grid-column: 1; }
+  #bar { grid-column: 1; flex-wrap: wrap; }
   #autobar { flex-basis: 100%; }
   .clock { font-size: 22px; padding: 6px 8px; }
+  #moves { min-height: 120px; }
+  #status { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -77,33 +125,46 @@ button { font: inherit; }
 <div id="banner" role="status"><span data-t="newer"></span> <a id="reload" href="#" data-t="reload"></a></div>
 <div id="app" class="raised">
   <div id="left">
-    <div id="boardwrap" class="sunken"><svg id="board" role="img" xmlns="http://www.w3.org/2000/svg"></svg></div>
-    <div id="status" class="sunken" aria-live="polite"><div id="stText"></div></div>
+    <div id="boardwrap" class="sunken"><svg id="board" role="grid" xmlns="http://www.w3.org/2000/svg"></svg><div id="thinkOv" role="status" aria-live="polite"></div></div>
+    <div id="nav" class="raised">
+      <button id="navStart" data-title="navStart">|&#9664;</button>
+      <button id="navBack" data-title="navBack">&#9664;</button>
+      <button id="navPlay" data-title="navPlay" aria-pressed="false">&#9654;</button>
+      <button id="navFwd" data-title="navFwd">&#9654;</button>
+      <button id="navEnd" data-title="navEnd">&#9654;|</button>
+      <button id="btnPass" class="raised" data-t="pass" disabled></button>
+      <button id="btnResign" class="raised" data-t="resign" disabled></button>
+    </div>
+    <div id="status" class="sunken" aria-live="polite"><div id="stText"></div><div class="fen" id="stFen"></div></div>
   </div>
   <div id="right">
     <div id="clocks" class="sunken">
-      <div><div class="who" data-t="black"></div><div class="clock b" id="clkB" aria-label="Black clock">10:00</div></div>
-      <span class="ind" id="indB"></span><span class="ind" id="indW"></span>
-      <div><div class="who" data-t="white"></div><div class="clock w" id="clkW" aria-label="White clock">10:00</div></div>
+      <span class="ind" id="indB"></span><div class="clock b" id="clkB" aria-label="Black clock">0:10:00</div>
+      <div class="clock w" id="clkW" aria-label="White clock">0:10:00</div><span class="ind" id="indW"></span>
     </div>
     <div id="moves" class="sunken">
-      <div class="hd"><b data-t="moves"></b><span id="level"></span></div>
-      <div class="body" id="moveBody"></div>
+      <div class="hd"><b data-t="players"></b><span id="level"></span></div>
+      <div class="body"><div id="moveBody"></div></div>
     </div>
     <div id="engine" class="sunken">
       <div class="box raised name" id="engName">ada-go</div>
-      <div class="box raised" id="engLine" data-t="noSearch"></div>
+      <div class="box raised" id="engEval">&mdash;</div>
+      <div class="box raised best" id="engBest">&mdash;</div>
+      <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
     </div>
   </div>
   <div id="bar" class="raised">
-    <button class="cmd raised" id="btnNew" data-t="new"></button>
+    <button class="cmd raised" id="btnExit"><svg viewBox="0 0 26 22"><rect x="3" y="2" width="12" height="18" fill="#a05030" stroke="#000"/><rect x="5" y="4" width="8" height="14" fill="#d08050"/><circle cx="11" cy="11" r="1" fill="#000"/><path d="M17 11h7M21 8l3 3-3 3" stroke="#000" fill="none" stroke-width="1.5"/></svg><span data-t="exit"></span></button>
+    <button class="cmd raised" id="btnNew"><svg viewBox="0 0 26 22"><rect x="4" y="3" width="15" height="17" fill="#fff" stroke="#000"/><path d="M7 8h9M7 11h9M7 14h6" stroke="#888"/><path d="M14 18l9-12 2 2-9 12-3 1z" fill="#c03030" stroke="#000"/></svg><span data-t="new"></span></button>
     <label id="seedBox" class="sunken"><span data-t="seedLbl"></span><input id="seedIn" inputmode="numeric" maxlength="10" autocomplete="off" data-ph="seedPh"></label>
+    <button class="cmd raised" id="btnBoard"><svg viewBox="0 0 26 22"><path d="M2 14l11-8 11 8-11 7z" fill="#d2aa6e" stroke="#000"/><path d="M7.5 10l11 8M10 8l11 8M5 12l11 8M18.5 10l-11 8M16 8l-11 8M21 12l-11 8" stroke="#000" stroke-width=".6"/><circle cx="13" cy="13" r="2.2" fill="#000"/></svg><span data-t="board"></span></button>
     <div id="autobar" class="sunken">
-      <label><input type="checkbox" id="autoB" checked> <span data-t="autoBlack"></span></label>
       <label><input type="checkbox" id="autoW" checked> <span data-t="autoWhite"></span></label>
-      <label data-title="debugTip"><input type="checkbox" id="dbgT"> <span data-t="debug"></span></label>
+      <label><input type="checkbox" id="autoB" checked> <span data-t="autoBlack"></span></label>
+      <label data-title="debugTip"><input type="checkbox" id="dbgT"> <span data-t="debugMode"></span></label>
       <span class="tools">
         <button class="raised" id="btnReport" data-t="report" data-title="reportTip"></button>
+        <button class="raised" id="btnSound" aria-pressed="false"></button>
         <button class="flag" data-lang="en-GB" title="English"><svg viewBox="0 0 60 30"><rect width="60" height="30" fill="#012169"/><path d="M0 0l60 30M60 0L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30M60 0L0 30" stroke="#C8102E" stroke-width="2"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></svg></button>
         <button class="flag" data-lang="de" title="Deutsch"><svg viewBox="0 0 5 3"><rect width="5" height="1" fill="#000"/><rect y="1" width="5" height="1" fill="#D00"/><rect y="2" width="5" height="1" fill="#FFCE00"/></svg></button>
         <button class="flag" data-lang="es" title="Español"><svg viewBox="0 0 4 3"><rect width="4" height="3" fill="#AA151B"/><rect y=".75" width="4" height="1.5" fill="#F1BF00"/></svg></button>
@@ -113,10 +174,40 @@ button { font: inherit; }
   </div>
 </div>
 <div id="foot"><code id="stamp">__STAMP__</code> &middot; <span data-t="footNote"></span></div>
+
+<div class="modal" id="mReport" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
+  <div class="dlg raised">
+    <div class="tt" id="rpTitle" data-t="rpTitle"></div>
+    <div class="bd">
+      <label for="rpExpected" data-t="rpPrompt"></label>
+      <textarea id="rpExpected"></textarea>
+      <div class="bt"><button class="raised" id="rpCancel" data-t="cancel"></button><button class="raised" id="rpSave" data-t="download"></button></div>
+    </div>
+  </div>
+</div>
+<div class="modal" id="mResign" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
+  <div class="dlg raised">
+    <div class="tt" id="rsTitle" data-t="resign"></div>
+    <div class="bd">
+      <div id="rsAsk"></div>
+      <div class="bt"><button class="raised" id="rsNo" data-t="cancel"></button><button class="raised" id="rsYes" data-t="resign"></button></div>
+    </div>
+  </div>
+</div>
+<div class="modal" id="mConfirm" role="dialog" aria-modal="true" aria-labelledby="cfTitle">
+  <div class="dlg raised">
+    <div class="tt" id="cfTitle" data-t="exit"></div>
+    <div class="bd">
+      <div data-t="exitAsk"></div>
+      <div class="bt"><button class="raised" id="cfNo" data-t="cancel"></button><button class="raised" id="cfYes" data-t="exit"></button></div>
+    </div>
+  </div>
+</div>
 <script>
 "use strict";
-// The page only draws, forwards input and writes files. Everything about the
-// game (board, size, stones, clocks, komi) comes from the Ada core via ce_*.
+// The page only draws, forwards clicks and time, and writes files. All rules
+// (liberties, captures, ko, suicide, passes, clocks, flag fall, Auto's random
+// choice, replay) live in the Ada core and come through the ce_* integer ABI.
 const STAMP = "__STAMP__";
 const WASM_B64 = "__WASM_BASE64__";
 const REPO = "RobertBoettcherSF/ada-go";
@@ -124,59 +215,122 @@ const PAGES = "https://robertboettchersf.github.io/ada-go/";
 const $ = (id) => document.getElementById(id);
 const COLS = "ABCDEFGHJKLMNOPQRST";          // no I, as on a Go board
 const SEED_MAX = 2147483646;
+const BASE_MS = 10 * 60 * 1000;
 const store = {
   get(k, d) { try { const v = localStorage.getItem("ada-go." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("ada-go." + k, JSON.stringify(v)); } catch (e) { /* private mode or file:// */ } },
 };
 const events = [], errors = [];
-const event = (kind, data) => events.push({ t: Date.now(), kind, ...(data || {}) });
+const MAX_EVENTS = 2000;
+let dropped = 0;
+function event(kind, data) {
+  events.push({ t: Date.now(), kind, ...(data || {}) });
+  if (events.length > MAX_EVENTS) { events.shift(); dropped++; }
+}
+window.addEventListener("error", (e) => errors.push({ kind: "js", message: String(e.message), file: e.filename || "", line: e.lineno || 0 }));
+window.addEventListener("unhandledrejection", (e) => errors.push({ kind: "promise", message: String(e.reason) }));
 
 // ---- Text (en-GB, de, es, fr) ----
 const T = {
   "en-GB": {
-    black: "Black", white: "White", moves: "Moves", new: "NEW", seedLbl: "Seed", seedPh: "random",
-    autoBlack: "Auto Black", autoWhite: "Auto White", debug: "Debug", report: "Report",
-    debugTip: "Debug: short fixed thinks for bug hunting (takes effect once search exists)",
-    reportTip: "Write a report file (F9)",
-    noSearch: "No search yet (MCTS comes in a later item)", noMoves: "No moves yet. Legal play comes in the next item.",
-    toPlayB: "Black to play", toPlayW: "White to play", footNote: "Go in Plain Ada, compiled to WebAssembly",
-    newer: "A newer version of this page exists.", reload: "Open it", rules: "area scoring", komi: "komi",
-    boardLbl: "Go board", stonesLbl: "stones",
+    exit: "EXIT", new: "NEW", board: "BOARD", seedLbl: "Seed", seedPh: "random",
+    autoBlack: "Auto Black", autoWhite: "Auto White", debugMode: "Debug", report: "Report",
+    debugTip: "Debug: Auto plays after 100 ms instead of 500 ms", reportTip: "Write a report file (F9)",
+    soundOn: "Sound on", soundOff: "Sound off", pass: "Pass", resign: "Resign",
+    players: "Black \u2013 White", level: "Limit", colBlack: "Black", colWhite: "White",
+    noMoves: "No moves yet. Press \u25b6 or click the board.", blackToMove: "Black to play", whiteToMove: "White to play",
+    paused: "paused", viewing: "Viewing move %1 of %2", ended: "Session ended. Press NEW.",
+    navStart: "Start", navBack: "Back", navPlay: "Play / pause", navFwd: "Forward", navEnd: "End",
+    res1: "Both passed. Scoring comes in item 7.", res2: "Black's flag fell", res3: "White's flag fell",
+    res4: "Black resigns", res5: "White resigns", res6: "Move cap reached (no result)",
+    ans1: "That point is taken.", ans2: "Ko: you may not retake at once. Play elsewhere first.",
+    ans3: "Suicide is not allowed (it captures nothing).", ans4: "Auto plays this side.",
+    ans5: "The game is over.", ans6: "Go to the last move (\u25b6|) to play.",
+    seed: "Seed", prisoners: "Prisoners", ko: "Ko", passes: "Passes", komi: "komi", rules: "area scoring",
+    random: "random", of: "of", human: "human", score: "Score", thinking: "thinking",
+    noSearch: "No search yet: Auto plays a seeded random legal move and never fills its own eye. MCTS comes in item 8.",
+    blackThinking: "Black thinking\u2026", whiteThinking: "White thinking\u2026", resignAsk: "Resign for %1?",
+    rpTitle: "Debug report (F9)", rpPrompt: "What did you expect?", download: "Download", cancel: "Cancel",
+    exitAsk: "End this session? The board goes back to the start.", newer: "A newer version of this page exists.",
+    reload: "Open it", footNote: "Go in Plain Ada, compiled to WebAssembly \u00b7 F9 = report", boardLbl: "Go board",
   },
   de: {
-    black: "Schwarz", white: "Weiß", moves: "Züge", new: "NEU", seedLbl: "Seed", seedPh: "zufällig",
-    autoBlack: "Auto Schwarz", autoWhite: "Auto Weiß", debug: "Debug", report: "Bericht",
-    debugTip: "Debug: kurze feste Denkzeit zur Fehlersuche (wirkt, sobald es eine Suche gibt)",
-    reportTip: "Berichtsdatei schreiben (F9)",
-    noSearch: "Noch keine Suche (MCTS kommt später)", noMoves: "Noch keine Züge. Regelgerechtes Spiel kommt im nächsten Schritt.",
-    toPlayB: "Schwarz am Zug", toPlayW: "Weiß am Zug", footNote: "Go in reinem Ada, nach WebAssembly übersetzt",
-    newer: "Es gibt eine neuere Version dieser Seite.", reload: "Öffnen", rules: "Flächenwertung", komi: "Komi",
-    boardLbl: "Go-Brett", stonesLbl: "Steine",
+    exit: "ENDE", new: "NEU", board: "BRETT", seedLbl: "Seed", seedPh: "zuf\u00e4llig",
+    autoBlack: "Auto Schwarz", autoWhite: "Auto Wei\u00df", debugMode: "Debug", report: "Bericht",
+    debugTip: "Debug: Auto zieht nach 100 ms statt 500 ms", reportTip: "Berichtsdatei schreiben (F9)",
+    soundOn: "Ton an", soundOff: "Ton aus", pass: "Passen", resign: "Aufgeben",
+    players: "Schwarz \u2013 Wei\u00df", level: "Limit", colBlack: "Schwarz", colWhite: "Wei\u00df",
+    noMoves: "Noch keine Z\u00fcge. \u25b6 dr\u00fccken oder aufs Brett klicken.", blackToMove: "Schwarz am Zug", whiteToMove: "Wei\u00df am Zug",
+    paused: "Pause", viewing: "Zug %1 von %2", ended: "Sitzung beendet. NEU dr\u00fccken.",
+    navStart: "Anfang", navBack: "Zur\u00fcck", navPlay: "Abspielen / Pause", navFwd: "Vor", navEnd: "Ende",
+    res1: "Beide haben gepasst. Die Z\u00e4hlung kommt in Punkt 7.", res2: "Schwarz hat die Zeit \u00fcberschritten", res3: "Wei\u00df hat die Zeit \u00fcberschritten",
+    res4: "Schwarz gibt auf", res5: "Wei\u00df gibt auf", res6: "Zuglimit erreicht (kein Ergebnis)",
+    ans1: "Der Punkt ist besetzt.", ans2: "Ko: nicht sofort zur\u00fcckschlagen. Erst woanders spielen.",
+    ans3: "Selbstmord ist nicht erlaubt (er schl\u00e4gt nichts).", ans4: "Diese Seite spielt Auto.",
+    ans5: "Die Partie ist vorbei.", ans6: "Zum letzten Zug (\u25b6|) gehen, um zu spielen.",
+    seed: "Seed", prisoners: "Gefangene", ko: "Ko", passes: "Passen", komi: "Komi", rules: "Fl\u00e4chenwertung",
+    random: "zuf\u00e4llig", of: "von", human: "Mensch", score: "Wertung", thinking: "denkt",
+    noSearch: "Noch keine Suche: Auto spielt einen zuf\u00e4lligen legalen Zug (Seed) und f\u00fcllt nie das eigene Auge. MCTS kommt in Punkt 8.",
+    blackThinking: "Schwarz denkt\u2026", whiteThinking: "Wei\u00df denkt\u2026", resignAsk: "F\u00fcr %1 aufgeben?",
+    rpTitle: "Debug-Bericht (F9)", rpPrompt: "Was hast du erwartet?", download: "Herunterladen", cancel: "Abbrechen",
+    exitAsk: "Sitzung beenden? Das Brett geht zum Anfang zur\u00fcck.", newer: "Es gibt eine neuere Version dieser Seite.",
+    reload: "\u00d6ffnen", footNote: "Go in reinem Ada, nach WebAssembly \u00fcbersetzt \u00b7 F9 = Bericht", boardLbl: "Go-Brett",
   },
   es: {
-    black: "Negras", white: "Blancas", moves: "Jugadas", new: "NUEVA", seedLbl: "Semilla", seedPh: "aleatoria",
-    autoBlack: "Auto Negras", autoWhite: "Auto Blancas", debug: "Depurar", report: "Informe",
-    debugTip: "Depurar: pensar poco y fijo para buscar errores (actúa cuando haya búsqueda)",
-    reportTip: "Escribir un archivo de informe (F9)",
-    noSearch: "Aún sin búsqueda (MCTS llegará más tarde)", noMoves: "Aún no hay jugadas. El juego legal llega en el próximo paso.",
-    toPlayB: "Juegan las negras", toPlayW: "Juegan las blancas", footNote: "Go en Ada puro, compilado a WebAssembly",
-    newer: "Existe una versión más nueva de esta página.", reload: "Abrir", rules: "puntuación por área", komi: "komi",
-    boardLbl: "Tablero de Go", stonesLbl: "piedras",
+    exit: "SALIR", new: "NUEVA", board: "TABLERO", seedLbl: "Semilla", seedPh: "aleatoria",
+    autoBlack: "Auto Negras", autoWhite: "Auto Blancas", debugMode: "Depurar", report: "Informe",
+    debugTip: "Depurar: Auto juega tras 100 ms en vez de 500 ms", reportTip: "Escribir un archivo de informe (F9)",
+    soundOn: "Sonido s\u00ed", soundOff: "Sonido no", pass: "Pasar", resign: "Abandonar",
+    players: "Negras \u2013 Blancas", level: "L\u00edmite", colBlack: "Negras", colWhite: "Blancas",
+    noMoves: "A\u00fan no hay jugadas. Pulsa \u25b6 o haz clic en el tablero.", blackToMove: "Juegan negras", whiteToMove: "Juegan blancas",
+    paused: "en pausa", viewing: "Jugada %1 de %2", ended: "Sesi\u00f3n terminada. Pulsa NUEVA.",
+    navStart: "Inicio", navBack: "Atr\u00e1s", navPlay: "Reproducir / pausa", navFwd: "Adelante", navEnd: "Final",
+    res1: "Ambos pasaron. El recuento llega en el punto 7.", res2: "Las negras agotaron su tiempo", res3: "Las blancas agotaron su tiempo",
+    res4: "Las negras abandonan", res5: "Las blancas abandonan", res6: "L\u00edmite de jugadas (sin resultado)",
+    ans1: "Ese punto est\u00e1 ocupado.", ans2: "Ko: no se puede recapturar enseguida. Juega en otro sitio antes.",
+    ans3: "El suicidio no est\u00e1 permitido (no captura nada).", ans4: "Auto juega este bando.",
+    ans5: "La partida ha terminado.", ans6: "Ve a la \u00faltima jugada (\u25b6|) para jugar.",
+    seed: "Semilla", prisoners: "Prisioneros", ko: "Ko", passes: "Pases", komi: "komi", rules: "puntuaci\u00f3n por \u00e1rea",
+    random: "aleatoria", of: "de", human: "humano", score: "Puntuaci\u00f3n", thinking: "pensando",
+    noSearch: "A\u00fan sin b\u00fasqueda: Auto juega una jugada legal aleatoria (semilla) y nunca llena su propio ojo. MCTS llega en el punto 8.",
+    blackThinking: "Negras pensando\u2026", whiteThinking: "Blancas pensando\u2026", resignAsk: "\u00bfAbandonar por %1?",
+    rpTitle: "Informe de depuraci\u00f3n (F9)", rpPrompt: "\u00bfQu\u00e9 esperabas?", download: "Descargar", cancel: "Cancelar",
+    exitAsk: "\u00bfTerminar la sesi\u00f3n? El tablero vuelve al inicio.", newer: "Existe una versi\u00f3n m\u00e1s nueva de esta p\u00e1gina.",
+    reload: "Abrir", footNote: "Go en Ada puro, compilado a WebAssembly \u00b7 F9 = informe", boardLbl: "Tablero de Go",
   },
   fr: {
-    black: "Noir", white: "Blanc", moves: "Coups", new: "NOUVELLE", seedLbl: "Graine", seedPh: "aléatoire",
-    autoBlack: "Auto Noir", autoWhite: "Auto Blanc", debug: "Debug", report: "Rapport",
-    debugTip: "Debug : réflexion courte et fixe pour chercher des bogues (effet dès qu'une recherche existe)",
-    reportTip: "Écrire un fichier de rapport (F9)",
-    noSearch: "Pas encore de recherche (MCTS viendra plus tard)", noMoves: "Aucun coup pour l'instant. Le jeu légal arrive à l'étape suivante.",
-    toPlayB: "Au tour du Noir", toPlayW: "Au tour du Blanc", footNote: "Go en Ada pur, compilé en WebAssembly",
-    newer: "Une version plus récente de cette page existe.", reload: "L'ouvrir", rules: "décompte par aire", komi: "komi",
-    boardLbl: "Goban", stonesLbl: "pierres",
+    exit: "QUITTER", new: "NOUVELLE", board: "GOBAN", seedLbl: "Graine", seedPh: "al\u00e9atoire",
+    autoBlack: "Auto Noir", autoWhite: "Auto Blanc", debugMode: "Debug", report: "Rapport",
+    debugTip: "Debug : Auto joue apr\u00e8s 100 ms au lieu de 500 ms", reportTip: "\u00c9crire un fichier de rapport (F9)",
+    soundOn: "Son activ\u00e9", soundOff: "Son coup\u00e9", pass: "Passer", resign: "Abandonner",
+    players: "Noir \u2013 Blanc", level: "Limite", colBlack: "Noir", colWhite: "Blanc",
+    noMoves: "Aucun coup. Appuyez sur \u25b6 ou cliquez sur le goban.", blackToMove: "Au tour du Noir", whiteToMove: "Au tour du Blanc",
+    paused: "en pause", viewing: "Coup %1 sur %2", ended: "Session termin\u00e9e. Appuyez sur NOUVELLE.",
+    navStart: "D\u00e9but", navBack: "Arri\u00e8re", navPlay: "Lecture / pause", navFwd: "Avant", navEnd: "Fin",
+    res1: "Les deux ont pass\u00e9. Le d\u00e9compte arrive \u00e0 l\u2019\u00e9tape 7.", res2: "Le Noir a d\u00e9pass\u00e9 son temps", res3: "Le Blanc a d\u00e9pass\u00e9 son temps",
+    res4: "Le Noir abandonne", res5: "Le Blanc abandonne", res6: "Limite de coups (pas de r\u00e9sultat)",
+    ans1: "Ce point est occup\u00e9.", ans2: "Ko : reprise imm\u00e9diate interdite. Jouez ailleurs d\u2019abord.",
+    ans3: "Le suicide est interdit (il ne capture rien).", ans4: "Auto joue ce camp.",
+    ans5: "La partie est finie.", ans6: "Allez au dernier coup (\u25b6|) pour jouer.",
+    seed: "Graine", prisoners: "Prisonniers", ko: "Ko", passes: "Passes", komi: "komi", rules: "d\u00e9compte par aire",
+    random: "al\u00e9atoire", of: "sur", human: "humain", score: "Score", thinking: "r\u00e9fl\u00e9chit",
+    noSearch: "Pas encore de recherche : Auto joue un coup l\u00e9gal al\u00e9atoire (graine) et ne remplit jamais son propre \u0153il. MCTS arrive \u00e0 l\u2019\u00e9tape 8.",
+    blackThinking: "Le Noir r\u00e9fl\u00e9chit\u2026", whiteThinking: "Le Blanc r\u00e9fl\u00e9chit\u2026", resignAsk: "Abandonner pour %1 ?",
+    rpTitle: "Rapport de d\u00e9bogage (F9)", rpPrompt: "Qu\u2019attendiez-vous ?", download: "T\u00e9l\u00e9charger", cancel: "Annuler",
+    exitAsk: "Terminer la session ? Le goban revient au d\u00e9but.", newer: "Une version plus r\u00e9cente de cette page existe.",
+    reload: "L\u2019ouvrir", footNote: "Go en Ada pur, compil\u00e9 en WebAssembly \u00b7 F9 = rapport", boardLbl: "Goban",
   },
 };
 let lang = store.get("lang", "en-GB");
 if (!T[lang]) lang = "en-GB";
 const tr = (k) => T[lang][k];
+
+// ---- Settings ----
+let soundOn = store.get("sound", true);
+let flipped = store.get("flipped", false);
+let debugMode = store.get("debugMode", false);
+const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true) };
+let ended = false;      // EXIT pressed: the session is over until NEW
 
 // ---- The Ada module ----
 let ada = null;
@@ -199,145 +353,438 @@ async function loadAda() {
   return bytes.byteLength;
 }
 
-// ---- Seed ----
+// ---- Seed: ?seed=N first, then a typed seed (once), else random ----
 const validSeed = (s) => /^[0-9]{1,10}$/.test(s) && Number(s) >= 1 && Number(s) <= SEED_MAX;
-const randomSeed = () => 1 + Math.floor(Math.random() * SEED_MAX);
+const randomSeed = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); return (a[0] % SEED_MAX) + 1; };
+const urlSeed = new URLSearchParams(location.search).get("seed");
 let seed = 0;
-{
-  const q = new URLSearchParams(location.search).get("seed");
-  seed = q && validSeed(q) ? Number(q) : randomSeed();
+function freshSeed() {
+  const typed = $("seedIn").value.trim();
+  if (typed !== "") { $("seedIn").value = ""; if (validSeed(typed)) return Number(typed); }
+  if (seed === 0 && urlSeed && validSeed(urlSeed)) return Number(urlSeed);
+  return randomSeed();
+}
+let lastPlies = 0, thinkStart = performance.now(), notice = "", noticeAt = 0;
+function newGame() {
+  seed = freshSeed();
+  ada.ce_new_game(seed);
+  ada.ce_set_auto(0, auto.black ? 1 : 0);
+  ada.ce_set_auto(1, auto.white ? 1 : 0);
+  ada.ce_set_debug(debugMode ? 1 : 0);
+  lastPlies = 0; notice = ""; thinkStart = performance.now();
+  event("new_game", { seed });
+}
+
+// ---- Notation ----
+const N = () => ada.ce_board_size();
+const gtp = (p) => (p < 0 ? "pass" : COLS[p % N()] + (Math.floor(p / N()) + 1));
+const sgfPt = (p) => (p < 0 ? "" : String.fromCharCode(97 + p % N()) + String.fromCharCode(97 + N() - 1 - Math.floor(p / N())));
+const moveName = (ply) => { const m = ada.ce_ply_move(ply); return m === -1 ? tr("pass").toLowerCase() : gtp(m); };
+const RES = ["", "?", "W+T", "B+T", "W+R", "B+R", "?"];      // by ce_status: SGF RE values
+function resultText() {
+  const st = ada.ce_status();
+  if (st === 0) return "";
+  return tr("res" + st) + (RES[st] !== "?" ? " \u00a0" + RES[st] : "");
+}
+function sgfText() {
+  const n = N(), d = new Date();
+  const who = (a) => (a ? "ada-go random" : "Human");
+  let s = "(;GM[1]FF[4]CA[UTF-8]AP[ada-go:" + STAMP.split(" ")[0].slice(1) + "]SZ[" + n + "]KM[" + (ada.ce_komi_x10() / 10).toFixed(1)
+    + "]RU[Chinese]TM[" + BASE_MS / 1000 + "]PB[" + who(auto.black) + "]PW[" + who(auto.white) + "]DT[" + d.toISOString().slice(0, 10) + "]";
+  if (ada.ce_status() > 0) s += "RE[" + RES[ada.ce_status()] + "]";
+  s += "\n" + sgfMoves() + ")";
+  return s;
+}
+function sgfMoves() {
+  const a = [];
+  for (let p = 1; p <= ada.ce_plies(); p++) a.push(";" + (p % 2 ? "B" : "W") + "[" + sgfPt(ada.ce_ply_move(p)) + "]");
+  return a.join("");
 }
 
 // ---- Drawing the board (from ce_* values only) ----
 const U = 40, M = 52;                 // grid unit and margin, in SVG units
-const NS = "http://www.w3.org/2000/svg";
+const W = () => (N() - 1) * U + 2 * M;
+const gx = (c) => M + (flipped ? N() - 1 - c : c) * U;
+const gy = (r) => M + (flipped ? r : N() - 1 - r) * U;     // row 0 is the bottom line
 function drawBoard() {
-  const n = ada.ce_board_size();
-  const W = (n - 1) * U + 2 * M;
-  const x = (c) => M + c * U, y = (r) => M + (n - 1 - r) * U;      // row 0 is the bottom line
+  const n = N(), w = W();
+  const x = (p) => gx(p % n), y = (p) => gy(Math.floor(p / n));
   let s = `<defs>
     <radialGradient id="gB" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".45" stop-color="#1c1c1c"/><stop offset="1" stop-color="#000"/></radialGradient>
     <radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#ececec"/><stop offset="1" stop-color="#bdbdbd"/></radialGradient></defs>`;
-  s += `<rect class="bg" x="0" y="0" width="${W}" height="${W}"/>`;
+  s += `<rect class="bg" x="0" y="0" width="${w}" height="${w}"/>`;
   for (let i = 0; i < n; i++) {
-    s += `<line class="ln h" x1="${x(0)}" y1="${y(i)}" x2="${x(n - 1)}" y2="${y(i)}"/>`;
-    s += `<line class="ln v" x1="${x(i)}" y1="${y(0)}" x2="${x(i)}" y2="${y(n - 1)}"/>`;
+    s += `<line class="ln h" x1="${M}" y1="${M + i * U}" x2="${w - M}" y2="${M + i * U}"/>`;
+    s += `<line class="ln v" x1="${M + i * U}" y1="${M}" x2="${M + i * U}" y2="${w - M}"/>`;
   }
-  s += `<rect class="frame" x="${x(0)}" y="${y(n - 1)}" width="${(n - 1) * U}" height="${(n - 1) * U}"/>`;
+  s += `<rect class="frame" x="${M}" y="${M}" width="${(n - 1) * U}" height="${(n - 1) * U}"/>`;
   for (let i = 1; i <= ada.ce_star_count(); i++) {
     const p = ada.ce_star_point(i);
-    s += `<circle class="star" cx="${x(p % n)}" cy="${y(Math.floor(p / n))}" r="${n > 9 ? 4.2 : 4.6}"/>`;
+    s += `<circle class="star" cx="${x(p)}" cy="${y(p)}" r="${n > 9 ? 4.2 : 4.6}"/>`;
   }
   for (let i = 0; i < n; i++) {
-    s += `<text class="coord cx top" x="${x(i)}" y="${M * 0.42}">${COLS[i]}</text>`;
-    s += `<text class="coord cx bot" x="${x(i)}" y="${W - M * 0.42}">${COLS[i]}</text>`;
-    s += `<text class="coord cy lft" x="${M * 0.42}" y="${y(i)}">${i + 1}</text>`;
-    s += `<text class="coord cy rgt" x="${W - M * 0.42}" y="${y(i)}">${i + 1}</text>`;
+    s += `<text class="coord cx ${flipped ? "bot" : "top"}" x="${gx(i)}" y="${flipped ? w - M * 0.42 : M * 0.42}">${COLS[i]}</text>`;
+    s += `<text class="coord cx ${flipped ? "top" : "bot"}" x="${gx(i)}" y="${flipped ? M * 0.42 : w - M * 0.42}">${COLS[i]}</text>`;
+    s += `<text class="coord cy ${flipped ? "rgt" : "lft"}" x="${flipped ? w - M * 0.42 : M * 0.42}" y="${gy(i)}">${i + 1}</text>`;
+    s += `<text class="coord cy ${flipped ? "lft" : "rgt"}" x="${flipped ? M * 0.42 : w - M * 0.42}" y="${gy(i)}">${i + 1}</text>`;
   }
-  const last = ada.ce_last_move();
   for (let p = 0; p < n * n; p++) {
     const st = ada.ce_stone_at(p);
-    if (st === 1 || st === 2) s += `<circle class="stone ${st === 1 ? "b" : "w"}" data-pt="${p}" cx="${x(p % n)}" cy="${y(Math.floor(p / n))}" r="${U * 0.47}"/>`;
+    if (st === 1 || st === 2) s += `<circle class="stone ${st === 1 ? "b" : "w"}" data-pt="${p}" cx="${x(p)}" cy="${y(p)}" r="${U * 0.47}"/>`;
   }
-  if (last >= 0) {                                  // the last-move mark: a ring, or a small square on an empty point
-    const st = ada.ce_stone_at(last), cx = x(last % n), cy = y(Math.floor(last / n));
-    if (st === 0) s += `<rect class="last on-e" x="${cx - 6}" y="${cy - 6}" width="12" height="12"/>`;
-    else s += `<circle class="last ${st === 1 ? "on-b" : "on-w"}" cx="${cx}" cy="${cy}" r="${U * 0.22}"/>`;
-  }
+  const last = ada.ce_last_move();
+  if (last >= 0 && ada.ce_stone_at(last) > 0)
+    s += `<circle class="last ${ada.ce_stone_at(last) === 1 ? "on-b" : "on-w"}" cx="${x(last)}" cy="${y(last)}" r="${U * 0.22}"/>`;
+  const ko = ada.ce_ko_point();
+  if (ko >= 0 && ada.ce_view_ply() === ada.ce_plies()) s += `<rect class="ko" data-pt="${ko}" x="${x(ko) - 7}" y="${y(ko) - 7}" width="14" height="14"/>`;
+  s += `<circle id="ghost" class="stone b" r="${U * 0.47}" cx="-100" cy="-100"/>`;
   const b = $("board");
-  b.setAttribute("viewBox", `0 0 ${W} ${W}`);
+  b.setAttribute("viewBox", `0 0 ${w} ${w}`);
   b.setAttribute("aria-label", `${tr("boardLbl")} ${n}x${n}`);
   b.dataset.size = String(n);
+  b.dataset.flipped = String(flipped);
   b.innerHTML = s;
+  b.classList.toggle("human", humanTurn());
+}
+const humanTurn = () => !!ada && !ended && ada.ce_status() === 0 && ada.ce_view_ply() === ada.ce_plies()
+  && !(ada.ce_side_to_move() === 0 ? auto.black : auto.white);
+// Board point under a pointer event, or -1.
+function pointAt(ev) {
+  const b = $("board"), r = b.getBoundingClientRect(), n = N();
+  const sx = (ev.clientX - r.left) * W() / r.width, sy = (ev.clientY - r.top) * W() / r.height;
+  let c = Math.round((sx - M) / U), rr = Math.round((sy - M) / U);
+  if (c < 0 || c >= n || rr < 0 || rr >= n) return -1;
+  if (Math.hypot(sx - (M + c * U), sy - (M + rr * U)) > U * 0.55) return -1;
+  if (flipped) c = n - 1 - c; else rr = n - 1 - rr;
+  return rr * n + c;
+}
+// Client coordinates of a point (for tests and the ghost).
+function pointXY(p) {
+  const b = $("board"), r = b.getBoundingClientRect(), n = N();
+  return { x: r.left + gx(p % n) * r.width / W(), y: r.top + gy(Math.floor(p / n)) * r.height / W() };
 }
 
-const clockText = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
-const komiText = () => (ada.ce_komi_x10() / 10).toFixed(1);
-function drawAll() {
-  document.documentElement.lang = lang;
-  document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = tr(e.dataset.t); });
-  document.querySelectorAll("[data-ph]").forEach((e) => { e.placeholder = tr(e.dataset.ph); });
-  document.querySelectorAll("[data-title]").forEach((e) => { e.title = tr(e.dataset.title); });
-  document.querySelectorAll(".flag").forEach((f) => f.setAttribute("aria-pressed", String(f.dataset.lang === lang)));
-  if (!ada) return;
-  const n = ada.ce_board_size();
-  drawBoard();
-  $("clkB").textContent = clockText(ada.ce_clock(0));
-  $("clkW").textContent = clockText(ada.ce_clock(1));
-  const side = ada.ce_side_to_move();
-  $("indB").classList.toggle("on", side === 0);
-  $("indW").classList.toggle("on", side === 1);
-  $("stText").textContent = tr(side === 0 ? "toPlayB" : "toPlayW") + " \u00b7 " +
-    ada.ce_stones(0) + "/" + ada.ce_stones(1) + " " + tr("stonesLbl");
-  $("level").textContent = `${n}\u00d7${n} \u00b7 ${tr("rules")} \u00b7 ${tr("komi")} ${komiText()} \u00b7 ${clockText(ada.ce_clock(0))}`;
-  $("moveBody").textContent = tr("noMoves");
-  $("engName").textContent = "ada-go " + STAMP.split(" ")[0].slice(1);
-  $("seedIn").placeholder = tr("seedPh");
-}
-
-function newGame() {
-  const typed = $("seedIn").value.trim();
-  if (typed !== "") {
-    if (validSeed(typed)) seed = Number(typed); else seed = randomSeed();
-    $("seedIn").value = "";
-  } else if (ada.ce_seed() !== 0) {
-    seed = randomSeed();                              // NEW after a game: a fresh random seed
+// ---- Scoresheet: blocks of 25 rows "# | Black | White", as in ada-chess ----
+const SHEET_ROWS = 25;
+function drawMoves() {
+  const body = $("moveBody");
+  body.textContent = "";
+  const n = ada.ce_plies(), v = ada.ce_view_ply();
+  if (n === 0) {
+    const e = document.createElement("span");
+    if (ada.ce_status() > 0) { e.className = "res"; e.id = "moveResult"; e.textContent = resultText(); }
+    else { e.className = "empty"; e.textContent = tr("noMoves"); }
+    body.appendChild(e); return;
   }
-  ada.ce_new_game(seed);
-  event("new_game", { seed });
-  drawAll();
+  const rows = Math.ceil(n / 2), blocks = Math.ceil(rows / SHEET_ROWS);
+  let cur = null, lastRow = null, pair = null;
+  for (let b = 0; b < blocks; b++) {
+    if (b % 2 === 0) { pair = document.createElement("div"); pair.className = "pair"; body.appendChild(pair); }
+    const t = document.createElement("table"); t.className = "sheet";
+    t.innerHTML = '<colgroup><col class="n"><col><col></colgroup>';
+    const hr = t.createTHead().insertRow();
+    for (const h of ["#", tr("colBlack"), tr("colWhite")]) { const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); }
+    const tb = t.createTBody();
+    for (let r = b * SHEET_ROWS + 1; r <= Math.min(rows, (b + 1) * SHEET_ROWS); r++) {
+      const row = tb.insertRow();
+      const no = row.insertCell(); no.className = "no"; no.textContent = r;
+      for (const p of [2 * r - 1, 2 * r]) {
+        const c = row.insertCell();
+        if (p <= n) {
+          c.className = "mv" + (p === v ? " cur" : "");
+          c.dataset.ply = p;
+          c.textContent = moveName(p);
+          if (p === v) cur = c;
+        }
+      }
+      if (r === rows) { row.className = "last"; lastRow = row; }
+    }
+    pair.appendChild(t);
+  }
+  let res = null;
+  if (ada.ce_status() > 0) {
+    const row = lastRow.parentNode.insertRow();
+    res = row.insertCell(); res.colSpan = 3; res.className = "resrow"; res.id = "moveResult";
+    res.textContent = resultText();
+  }
+  keepInView(body, (v === n && res) || cur || lastRow);
 }
+function keepInView(box, el) {
+  if (!el) return;
+  const b = box.getBoundingClientRect(), e = el.getBoundingClientRect();
+  const head = 20;
+  if (e.top < b.top + head) box.scrollTop -= b.top + head - e.top + 2;
+  else if (e.bottom > b.bottom) box.scrollTop += e.bottom - b.bottom + 4;
+}
+function fmtClock(ms) {
+  const t = Math.ceil(Math.max(0, ms) / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+  return h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+function drawClocks() {
+  $("clkB").textContent = fmtClock(ada.ce_clock(0));
+  $("clkW").textContent = fmtClock(ada.ce_clock(1));
+  const live = ada.ce_status() === 0 && !ended, side = ada.ce_side_to_move();
+  $("indB").classList.toggle("on", live && side === 0);
+  $("indW").classList.toggle("on", live && side === 1);
+  $("engTime").textContent = "( " + fmtClock(ada.ce_running() ? performance.now() - thinkStart : 0) + " )";
+}
+function drawStatus() {
+  const st = ada.ce_status(), n = ada.ce_plies(), v = ada.ce_view_ply();
+  let text;
+  if (ended) text = tr("ended");
+  else if (v < n) text = tr("viewing").replace("%1", v).replace("%2", n);
+  else if (st > 0) text = resultText();
+  else text = tr(ada.ce_side_to_move() === 0 ? "blackToMove" : "whiteToMove") + (ada.ce_running() ? "" : " \u00b7 " + tr("paused"));
+  $("stText").textContent = text;
+  if (notice && performance.now() - noticeAt < 4000) {
+    const s = document.createElement("span"); s.className = "note"; s.id = "stNote"; s.textContent = " \u00b7 " + notice;
+    $("stText").appendChild(s);
+  }
+  const ko = ada.ce_ko_point();
+  $("stFen").textContent = tr("seed") + " " + seed + " \u00b7 " + tr("prisoners") + " B " + ada.ce_captures(0) + " W " + ada.ce_captures(1)
+    + " \u00b7 " + tr("ko") + " " + (ko >= 0 ? gtp(ko) : "\u2014") + " \u00b7 " + tr("passes") + " " + ada.ce_passes()
+    + " \u00b7 " + N() + "\u00d7" + N() + " " + tr("rules") + ", " + tr("komi") + " " + (ada.ce_komi_x10() / 10).toFixed(1)
+    + " \u00b7 " + (v === n ? "ply " + n : "ply " + v + "/" + n);
+  const run = ada.ce_running() === 1;
+  $("navPlay").innerHTML = run ? "&#10074;&#10074;" : "&#9654;";
+  $("navPlay").setAttribute("aria-pressed", String(run));
+  $("navPlay").disabled = st !== 0 || ended;
+  $("navStart").disabled = $("navBack").disabled = v === 0;
+  $("navFwd").disabled = $("navEnd").disabled = v === n;
+  $("board").style.opacity = ended ? ".55" : "";
+  $("btnPass").disabled = !humanTurn();
+  $("btnResign").disabled = !(ada.ce_resign_side() >= 0 && !ended);
+  drawEngine();
+}
+const moveNo = (p) => Math.ceil(p / 2) + (p % 2 ? ". " : "... ");
+function drawEngine() {
+  const n = ada.ce_plies();
+  const autoNow = ada.ce_running() === 1 && ada.ce_status() === 0 && !ended && (ada.ce_side_to_move() === 0 ? auto.black : auto.white);
+  const ov = $("thinkOv");
+  ov.classList.toggle("show", autoNow && ada.ce_view_ply() === n);
+  ov.textContent = tr(ada.ce_side_to_move() === 0 ? "blackThinking" : "whiteThinking");
+  let best = "\u2014", info = "";
+  if (n > 0) {
+    if (ada.ce_ply_auto(n)) {
+      const k = ada.ce_ply_choices(n);
+      best = moveNo(n) + moveName(n) + " (" + tr("random") + (k > 0 ? ", 1 " + tr("of") + " " + k : "") + ")";
+    } else best = moveNo(n) + moveName(n) + " (" + tr("human") + ")";
+    info = (ada.ce_ply_ms(n) / 1000).toFixed(1) + " s" + (ada.ce_ply_captured(n) ? " \u00b7 +" + ada.ce_ply_captured(n) + " " + tr("prisoners").toLowerCase() : "");
+  }
+  $("engBest").textContent = best;
+  $("engEval").textContent = tr("score") + " \u2014";
+  $("engLine").innerHTML = "";
+  const head = document.createElement("div"); head.id = "engInfo"; head.textContent = tr("noSearch");
+  const c = document.createElement("div"); c.className = "cands"; c.id = "engCands"; c.textContent = info;
+  $("engLine").append(head, c);
+}
+function drawTexts() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = tr(el.dataset.t); });
+  document.querySelectorAll("[data-ph]").forEach((el) => { el.placeholder = tr(el.dataset.ph); });
+  document.querySelectorAll("[data-title]").forEach((el) => { el.title = tr(el.dataset.title); el.setAttribute("aria-label", tr(el.dataset.title)); });
+  $("level").textContent = tr("level") + ": " + BASE_MS / 60000 + " min \u00a0 " + new Date().toLocaleDateString(lang);
+  $("btnSound").textContent = soundOn ? tr("soundOn") : tr("soundOff");
+  $("btnSound").setAttribute("aria-pressed", String(!soundOn));
+  $("engName").textContent = "ada-go " + STAMP.split(" ")[0].slice(1);
+  document.querySelectorAll(".flag").forEach((f) => f.setAttribute("aria-pressed", String(f.dataset.lang === lang)));
+}
+function drawGame() { if (!ada) return; drawBoard(); drawMoves(); drawStatus(); drawClocks(); }
+function drawAll() { drawTexts(); drawGame(); }
 
-// ---- Report (F9): poncelet-report v1 ----
+// ---- Sound: soft click, unlocked on the first tap ----
+let audio = null;
+function unlockAudio() {
+  if (audio) return;
+  try { audio = new (window.AudioContext || window.webkitAudioContext)(); event("audio_unlocked"); } catch (e) { audio = null; }
+}
+function click(freq) {
+  if (!soundOn || !audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = freq || 660; g.gain.value = 0.04;
+  g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.06);
+  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.07);
+}
+document.addEventListener("pointerdown", unlockAudio, { once: true });
+document.addEventListener("keydown", unlockAudio, { once: true });
+
+// ---- Game loop: forward elapsed time to Ada ----
+let lastTick = performance.now();
+function afterChange() {
+  const n = ada.ce_plies();
+  if (n !== lastPlies) {
+    if (n > lastPlies) {
+      event("move", { ply: n, move: gtp(ada.ce_ply_move(n)), auto: ada.ce_ply_auto(n) === 1, captured: ada.ce_ply_captured(n) });
+      click(ada.ce_ply_captured(n) ? 330 : n % 2 ? 520 : 440);
+      notice = "";
+    }
+    lastPlies = n; thinkStart = performance.now();
+  }
+  if (ada.ce_take_end()) event("game_over", { status: ada.ce_status(), result: RES[ada.ce_status()], plies: n });
+  drawGame();
+}
+setInterval(() => {
+  if (!ada) return;
+  const now = performance.now(), dt = Math.round(now - lastTick);
+  lastTick = now;
+  const was = ada.ce_running();
+  if (ada.ce_tick(dt) || was !== ada.ce_running()) afterChange();
+  else drawClocks();
+  if (notice && now - noticeAt > 4000) { notice = ""; drawStatus(); }
+}, 50);
+
+// ---- Controls (forwarded to Ada) ----
+function show(id, on) { $(id).classList.toggle("show", on); }
+function refuse(code) {
+  notice = tr("ans" + code); noticeAt = performance.now();
+  event("refused", { answer: code });
+  drawStatus();
+}
+$("board").addEventListener("click", (ev) => {
+  if (!ada || ended) return;
+  const p = pointAt(ev);
+  if (p < 0) return;
+  const was = ada.ce_running();
+  if (ada.ce_play(p)) { if (!was) lastTick = performance.now(); afterChange(); }
+  else refuse(ada.ce_answer());
+});
+$("board").addEventListener("pointermove", (ev) => {
+  const g = $("ghost");
+  if (!g) return;
+  const p = humanTurn() ? pointAt(ev) : -1;
+  if (p >= 0 && ada.ce_is_legal(p)) {
+    g.setAttribute("cx", gx(p % N())); g.setAttribute("cy", gy(Math.floor(p / N())));
+    g.setAttribute("class", "stone " + (ada.ce_side_to_move() === 0 ? "b" : "w"));
+  } else { g.setAttribute("cx", -100); g.setAttribute("cy", -100); }
+});
+$("board").addEventListener("pointerleave", () => { const g = $("ghost"); if (g) { g.setAttribute("cx", -100); g.setAttribute("cy", -100); } });
+$("btnPass").onclick = () => {
+  click();
+  const was = ada.ce_running();
+  if (ada.ce_pass()) { if (!was) lastTick = performance.now(); event("pass", { ply: ada.ce_plies() }); afterChange(); }
+  else refuse(ada.ce_answer());
+};
+$("btnResign").onclick = () => {
+  const side = ada.ce_resign_side();
+  if (side < 0) return;
+  click();
+  $("rsAsk").textContent = tr("resignAsk").replace("%1", tr(side ? "colWhite" : "colBlack"));
+  show("mResign", true); $("rsNo").focus();
+};
+$("rsNo").onclick = () => { click(); show("mResign", false); };
+$("rsYes").onclick = () => {
+  click(); show("mResign", false);
+  if (ada.ce_resign()) { event("resign", { status: ada.ce_status() }); afterChange(); }
+};
+$("btnBoard").onclick = () => {
+  click();
+  flipped = !flipped; store.set("flipped", flipped); event("flip", { flipped });
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { drawBoard(); return; }
+  $("board").classList.add("fading");
+  setTimeout(() => { drawBoard(); $("board").classList.remove("fading"); }, 150);
+};
+$("btnNew").onclick = () => { click(); newGame(); ended = false; drawGame(); };
+$("seedIn").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnNew").click(); });
+$("btnExit").onclick = () => { click(); show("mConfirm", true); $("cfNo").focus(); };
+$("cfNo").onclick = () => { click(); show("mConfirm", false); };
+$("cfYes").onclick = () => { click(); show("mConfirm", false); newGame(); ended = true; event("exit"); drawGame(); };
+for (const side of ["white", "black"]) {
+  const box = $(side === "white" ? "autoW" : "autoB");
+  box.checked = auto[side];
+  box.onchange = () => {
+    click(); auto[side] = box.checked; store.set(side === "white" ? "autoWhite" : "autoBlack", box.checked);
+    ada.ce_set_auto(side === "white" ? 1 : 0, box.checked ? 1 : 0); event("auto", { side, on: box.checked }); drawGame();
+  };
+}
+$("dbgT").checked = debugMode;
+$("dbgT").onchange = () => {
+  click(); debugMode = $("dbgT").checked; store.set("debugMode", debugMode);
+  ada.ce_set_debug(debugMode ? 1 : 0); event("debug_mode", { on: debugMode });
+};
+$("navPlay").onclick = () => {
+  click(); thinkStart = performance.now(); lastTick = performance.now();
+  ada.ce_toggle_run(); event("play", { running: ada.ce_running() }); drawGame();
+};
+$("moveBody").addEventListener("click", (e) => {
+  const c = e.target.closest("td.mv");
+  if (!c) return;
+  click(); ada.ce_nav_to(Number(c.dataset.ply)); event("nav", { to: Number(c.dataset.ply) }); drawGame();
+});
+const NAV = { navStart: 0, navBack: 1, navFwd: 2, navEnd: 3 };
+for (const id of Object.keys(NAV)) $(id).onclick = () => { click(); ada.ce_nav(NAV[id]); event("nav", { cmd: NAV[id], view: ada.ce_view_ply() }); drawGame(); };
+$("btnSound").onclick = () => { soundOn = !soundOn; store.set("sound", soundOn); event("sound", { on: soundOn }); drawTexts(); click(); };
+document.querySelectorAll(".flag").forEach((f) => { f.onclick = () => { click(); lang = f.dataset.lang; store.set("lang", lang); event("lang", { lang }); drawAll(); }; });
+
+// ---- Report (F9): poncelet-report v1, with the game as SGF ----
 function fnv1a(str) {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(16).padStart(8, "0");
 }
-function boardString() {
-  let s = "";
-  for (let p = 0; p < ada.ce_board_size() ** 2; p++) s += ".xo"[ada.ce_stone_at(p)];
-  return s;
-}
-function buildReport(reason) {
-  const bs = boardString(), side = ada.ce_side_to_move();
+function boardString() { let s = ""; for (let p = 0; p < N() * N(); p++) s += ".xo"[ada.ce_stone_at(p)]; return s; }
+function buildReport(reason, expected) {
+  const bs = boardString(), side = ada.ce_side_to_move(), n = ada.ce_plies();
+  const moves = [];
+  for (let p = 1; p <= n; p++) moves.push({ ply: p, color: p % 2 ? "b" : "w", move: gtp(ada.ce_ply_move(p)), sgf: sgfPt(ada.ce_ply_move(p)),
+    auto: ada.ce_ply_auto(p) === 1, ms: ada.ce_ply_ms(p), choices: ada.ce_ply_choices(p), captured: ada.ce_ply_captured(p) });
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-go", version: ada.ce_version(), ada_abi_version: 1 },
+    engine: { name: "ada-go", version: ada.ce_version(), ada_abi_version: 2 },
     game: { id: "ada-go", version: STAMP.split(" ")[0] },
     reason,
     created_at: new Date().toISOString(),
     seeds: { master: ada.ce_seed() },
-    test_key: "ada-go/" + reason + "/s" + ada.ce_seed() + "/p0",
-    expected: "",
-    replay: { moves: "" },
+    test_key: "ada-go/" + reason + "/s" + ada.ce_seed() + "/p" + n,
+    expected: expected || "",
+    replay: { moves: sgfMoves(), format: "sgf-ff4", sgf: sgfText() },
     state_hash: fnv1a(bs + side),
     state_hash_kind: "js-fnv1a-32 of board string + side (placeholder until the core has a Zobrist hash)",
-    state: { board_size: ada.ce_board_size(), board: bs, to_move: side === 0 ? "b" : "w",
-             stones: { b: ada.ce_stones(0), w: ada.ce_stones(1) }, last_move: ada.ce_last_move() },
-    events, errors,
+    state: { board_size: N(), board: bs, to_move: side === 0 ? "b" : "w", view_ply: ada.ce_view_ply(), plies: n,
+             stones: { b: ada.ce_stones(0), w: ada.ce_stones(1) }, last_move: ada.ce_last_move(),
+             ko: ada.ce_ko_point(), passes: ada.ce_passes(), prisoners: { b: ada.ce_captures(0), w: ada.ce_captures(1) } },
+    events, events_dropped: dropped, errors,
     environment: { ua: navigator.userAgent, lang, language: navigator.language,
                    reduced_motion: matchMedia("(prefers-reduced-motion: reduce)").matches },
-    custom: { board_size: ada.ce_board_size(), komi_x10: ada.ce_komi_x10(), rules: "area",
-              clock_ms: { b: ada.ce_clock(0), w: ada.ce_clock(1) },
-              debug: $("dbgT").checked, mode: "item2-shell",
-              auto: { b: $("autoB").checked, w: $("autoW").checked } },
+    custom: { board_size: N(), komi_x10: ada.ce_komi_x10(), rules: "area", ko_rule: "simple", base_ms: BASE_MS,
+              clock_ms: { b: ada.ce_clock(0), w: ada.ce_clock(1) }, status: ada.ce_status(),
+              result: RES[ada.ce_status()] || "", winner: ada.ce_winner(), running: ada.ce_running() === 1,
+              debug: debugMode, auto: { b: auto.black, w: auto.white }, flipped, sound: soundOn, ended, moves },
   };
 }
 let lastReport = null;
-function writeReport(reason) {
-  const rep = buildReport(reason);
+function reportName(rep) { return "ada-go-" + rep.reason + "-" + STAMP.split(" ")[0] + "-s" + ada.ce_seed() + "-p" + ada.ce_plies() + ".json"; }
+function openReport() {
+  if (!ada) return;
+  if (ada.ce_running()) { ada.ce_toggle_run(); drawGame(); }
+  show("mReport", true); $("rpExpected").focus();
+}
+$("btnReport").onclick = () => { click(); openReport(); };
+$("rpCancel").onclick = () => { click(); show("mReport", false); };
+$("rpSave").onclick = () => {
+  click();
+  const rep = buildReport("f9", $("rpExpected").value.trim());
   lastReport = rep;
-  const name = "ada-go-" + reason + "-" + STAMP.split(" ")[0] + "-s" + ada.ce_seed() + "-p0.json";
+  const name = reportName(rep);
   const url = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 1)], { type: "application/json" }));
   const a = document.createElement("a");
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 300000);     // blob URLs stay valid for 5 minutes
-  event("report", { reason, name });
-  return name;
-}
+  event("report", { name });
+  show("mReport", false); $("rpExpected").value = "";
+};
+document.addEventListener("keydown", (e) => {
+  const inText = e.target && (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT");
+  if (e.key === "F9") { e.preventDefault(); openReport(); }
+  else if (e.key === "Escape") { show("mReport", false); show("mConfirm", false); show("mResign", false); }
+  else if (inText) return;
+  else if (e.key === "ArrowLeft") $("navBack").click();
+  else if (e.key === "ArrowRight") $("navFwd").click();
+  else if (e.key === "Home") $("navStart").click();
+  else if (e.key === "End") $("navEnd").click();
+  else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); $("navPlay").click(); }
+});
 
 // ---- Version check (D-005): a stale page shows a reload banner ----
 async function checkVersion() {
@@ -368,23 +815,13 @@ async function checkVersion() {
   }
 }
 
-// ---- Controls ----
-$("btnNew").onclick = () => newGame();
-$("seedIn").addEventListener("keydown", (e) => { if (e.key === "Enter") newGame(); });
-$("btnReport").onclick = () => writeReport("f9");
-document.addEventListener("keydown", (e) => { if (e.key === "F9") { e.preventDefault(); writeReport("f9"); } });
-for (const [id, key, dflt] of [["autoB", "autoB", true], ["autoW", "autoW", true], ["dbgT", "debug", false]]) {
-  $(id).checked = store.get(key, dflt);
-  $(id).onchange = () => { store.set(key, $(id).checked); event("toggle", { id, on: $(id).checked }); };
-}
-document.querySelectorAll(".flag").forEach((f) => { f.onclick = () => { lang = f.dataset.lang; store.set("lang", lang); event("lang", { lang }); drawAll(); }; });
-window.addEventListener("error", (e) => errors.push({ kind: "js", message: String(e.message), file: e.filename, line: e.lineno }));
-
 window.adaGo = {
   stamp: STAMP, ready: false, versionCheck: "pending", wasmBytes: 0,
-  exports: () => ada, redraw: () => drawAll(), report: () => buildReport("smoke"), lastReport: () => lastReport,
-  seed: () => seed, lang: () => lang,
+  exports: () => ada, redraw: () => drawAll(), afterChange: () => afterChange(),
+  report: () => buildReport("smoke"), lastReport: () => lastReport,
+  seed: () => seed, lang: () => lang, sgf: () => sgfText(), pointXY, gtp, errors: () => errors, events: () => events,
 };
+drawTexts();
 (async () => {
   try {
     window.adaGo.wasmBytes = await loadAda();
@@ -394,7 +831,7 @@ window.adaGo = {
     console.error("wasm load failed", e);
     return;
   }
-  ada.ce_new_game(seed);
+  newGame();
   drawAll();
   window.adaGo.ready = true;
   event("ready");

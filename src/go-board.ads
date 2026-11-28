@@ -1,12 +1,15 @@
---  The board: one fixed-size array of cells plus the side to move. No heap,
---  no tasking, no exceptions raised on purpose (web-safe subset). Placing,
---  capturing, ko and passing arrive with legal play (item 4); item 1 holds
---  the position, its invariant, the neighbour geometry and the star points.
+--  The board: one fixed-size array of cells plus the side to move, the ko
+--  point, the pass count and the prisoners. No heap, no tasking, no
+--  exceptions raised on purpose (web-safe subset). The rules that change a
+--  position (placing, capturing, ko, passing) live in Go.Rules (item 4);
+--  this package holds the position, its invariant, the neighbour geometry
+--  and the star points.
 with Go.Types; use Go.Types;
 
 package Go.Board is
 
    type Grid is array (Point) of Cell;
+   type Per_Color is array (Color) of Natural;
 
    type Position is record
       Cells       : Grid := [others => Empty];
@@ -14,6 +17,9 @@ package Go.Board is
       Black_Count : Natural := 0;   --  black stones on the board
       White_Count : Natural := 0;   --  white stones on the board
       Last_Move   : Point_Or_None := No_Point;   --  for the page's mark
+      Ko          : Point_Or_None := No_Point;   --  simple ko: barred point
+      Passes      : Natural := 0;                --  consecutive passes
+      Prisoners   : Per_Color := [others => 0];  --  stones each side took
    end record;
 
    --  The stone counters match the cells.
@@ -23,7 +29,8 @@ package Go.Board is
    procedure Clear (P : out Position)
      with Post => Is_Valid (P) and then P.To_Move = Black
                   and then P.Black_Count = 0 and then P.White_Count = 0
-                  and then P.Last_Move = No_Point;
+                  and then P.Last_Move = No_Point and then P.Ko = No_Point
+                  and then P.Passes = 0;
 
    function Cell_At (P : Position; Pt : Point) return Cell is
      (P.Cells (Pt));
