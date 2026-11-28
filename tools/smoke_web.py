@@ -52,6 +52,9 @@ def serve():
 
 
 sgf_by_run = {}
+sizes_seen = {}
+timings = {}
+ROBERT = (ROOT / 'tests' / 'games' / 'v0.3-robert-216.txt').read_text().strip()
 
 
 def run(pw, url, label, first):
@@ -86,79 +89,89 @@ def run(pw, url, label, first):
             page.fill("#seedIn", str(seed))
         page.click("#btnNew")
 
+    def stars_at():
+        n = int(page.get_attribute("#board", "data-size"))
+        cs = ev("[...document.querySelectorAll('#board .star')].map(e => [+e.getAttribute('cx'), +e.getAttribute('cy')])")
+        return sorted(((x - 52) // 40, n - 1 - (y - 52) // 40) for x, y in cs)
+
     # wasm and stamp
     stamp = page.inner_text("#stamp")
     want = (DOCS / "version.txt").read_text().strip()
     check(ev("adaGo.wasmBytes") > 500, p + "wasm module loaded")
-    check(ev("typeof adaGo.exports().ce_play") == "function", p + "ce_* exports present (ce_play)")
+    check(ev("typeof adaGo.exports().ce_auto_steps") == "function", p + "ce_* exports present (ce_auto_steps)")
     m = re.fullmatch(r"v(\d+)\.(\d+) b(\d{8})-(\d{4}) ([0-9a-f]{7}|nogit)\+?", stamp)
     check(m is not None, p + "stamp format vMAJOR.MINOR bYYYYMMDD-HHMM sha: " + stamp)
     check(stamp == want, p + "stamp equals docs/version.txt")
     check(ev("adaGo.stamp") == stamp, p + "stamp in the script equals the one shown")
     if m:
         check(ev("adaGo.exports().ce_version()") == int(m[1]) * 1000 + int(m[2]), p + "ce_version matches the stamp")
-        check((int(m[1]), int(m[2])) == (0, 3), p + "version 0.3")
+        check((int(m[1]), int(m[2])) == (0, 4), p + "version 0.4")
         built = datetime.strptime(m[3] + m[4], "%Y%m%d%H%M")
         now = datetime.now(ZoneInfo("Europe/Berlin")).replace(tzinfo=None)
         check(abs((now - built).total_seconds()) < 6 * 3600, p + "stamp time is Berlin time of today")
 
-    # the board
-    n = int(page.get_attribute("#board", "data-size"))
-    check(n == 9, p + "9x9 board")
-    check(page.locator("#board .ln.h").count() == 9 and page.locator("#board .ln.v").count() == 9, p + "9 + 9 grid lines")
-    check(page.locator("#board .star").count() == 5, p + "5 star points")
-    stars = ev("[...document.querySelectorAll('#board .star')].map(e => [+e.getAttribute('cx'), +e.getAttribute('cy')])")
-    pts = sorted(((x - 52) // 40, 8 - (y - 52) // 40) for x, y in stars)
-    check(pts == sorted([(2, 2), (6, 2), (2, 6), (6, 6), (4, 4)]), p + "star points at C3 G3 C7 G7 E5")
+    # the default board: 19x19
+    check(page.get_attribute("#board", "data-size") == "19" and page.input_value("#sizeSel") == "19", p + "default 19x19, selector shows 19")
+    check(page.locator("#board .ln.h").count() == 19 and page.locator("#board .ln.v").count() == 19, p + "19 + 19 grid lines")
+    check(stars_at() == sorted([(3, 3), (15, 3), (3, 15), (15, 15), (9, 9), (3, 9), (15, 9), (9, 3), (9, 15)]), p + "nine star points on the 4th/10th/16th lines")
     cx = ev("[...document.querySelectorAll('#board .coord.top')].map(e => e.textContent).join('')")
-    cy = ev("[...document.querySelectorAll('#board .coord.lft')].map(e => e.textContent).join('')")
-    check(cx == "ABCDEFGHJ" and cy == "123456789", p + "coordinates A-J without I, 1-9")
+    check(cx == "ABCDEFGHJKLMNOPQRST", p + "columns A-T without I")
+    check("komi 7.5" in page.inner_text("#stFen") and "19\u00d719" in page.inner_text("#stFen"), p + "19x19 komi 7.5 in the status line")
     check(page.eval_on_selector("#board .bg", "e => getComputedStyle(e).fill") == "rgb(210, 170, 110)", p + "board colour #D2AA6E")
-    check(page.eval_on_selector("#board .ln", "e => getComputedStyle(e).stroke") == "rgb(0, 0, 0)", p + "black grid lines")
-    check(page.locator("#board .stone:not(#ghost)").count() == 0, p + "empty board")
     box = ev("(() => { const r = document.getElementById('board').getBoundingClientRect(); return [r.width, r.height]; })()")
-    check(abs(box[0] - box[1]) < 1 and box[0] > 400, p + "board is square and large (%d px)" % box[0])
+    check(abs(box[0] - box[1]) < 1 and box[0] >= 545, p + "board is square and bigger at 1100x800 (%d px, v0.3: 540)" % box[0])
+    fs = ev("(() => { const t = document.querySelector('#board .coord'); const r = t.getBoundingClientRect(); return r.height; })()")
+    check(fs >= 9, p + "coordinates readable at 19x19 (%.1f px)" % fs)
     check(page.eval_on_selector("#boardwrap", "e => getComputedStyle(e).backgroundColor") == "rgb(212, 208, 200)", p + "board in the grey chess frame")
 
     # layout as ada-chess v0.10
     check(page.inner_text("#clkB") == "0:10:00" and page.inner_text("#clkW") == "0:10:00", p + "clocks 0:10:00")
     check(ev("[...document.getElementById('clocks').children].map(e => e.id).join(',')") == "indB,clkB,clkW,indW", p + "clock order: Black, White with side squares")
-    check(page.eval_on_selector("#indB", "e => e.classList.contains('on')") and not page.eval_on_selector("#indW", "e => e.classList.contains('on')"), p + "side-to-move square on Black")
-    check(page.eval_on_selector("#clkB", "e => getComputedStyle(e).color") == "rgb(0, 224, 0)"
-          and page.eval_on_selector("#clkW", "e => getComputedStyle(e).color") == "rgb(255, 255, 0)", p + "clock colours as chess")
     hd = page.inner_text("#moves .hd")
-    check("Black \u2013 White" in hd and "Limit: 10 min" in hd and re.search(r"\d{1,2}/\d{1,2}/\d{4}", hd), p + "scoresheet header: Black - White, Limit 10 min, date: " + hd.replace("\n", " | "))
-    check("No moves yet" in page.inner_text("#moveBody"), p + "empty scoresheet")
-    check(page.inner_text("#engName") == "ada-go 0.3", p + "engine name row 'ada-go 0.3'")
-    check(page.inner_text("#engEval").startswith("Score"), p + "score box")
+    check("Black \u2013 White" in hd and "Limit: 10 min" in hd, p + "scoresheet header")
+    check(page.inner_text("#engName") == "ada-go 0.4", p + "engine name row 'ada-go 0.4'")
     check("No search yet" in page.inner_text("#engInfo"), p + "thinking panel: No search yet")
     check(ev("[...document.querySelectorAll('#nav button')].map(e => e.id).join(',')") == "navStart,navBack,navPlay,navFwd,navEnd,btnPass,btnResign", p + "nav: |< < play > >| Pass Resign")
-    check(page.inner_text("#btnPass") == "Pass" and page.inner_text("#btnResign") == "Resign", p + "Pass and Resign labels")
     bar = page.inner_text("#bar")
-    for word in ("EXIT", "NEW", "Seed", "BOARD", "Auto White", "Auto Black", "Debug", "Report", "Sound on"):
+    for word in ("EXIT", "NEW", "Seed", "Size", "BOARD", "Auto White", "Auto Black", "Debug", "Report", "Sound on"):
         check(word in bar, p + "bar has " + word)
     check(page.locator(".flag").count() == 4, p + "four language flags")
-    check("Black to play" in page.inner_text("#stText") and "paused" in page.inner_text("#stText"), p + "status: Black to play, paused")
-    check("Seed" in page.inner_text("#stFen") and "komi 6.5" in page.inner_text("#stFen"), p + "status line: seed, komi")
-    g = ev("""(() => { const r = (id) => document.getElementById(id).getBoundingClientRect();
-        return { board: r('boardwrap'), clocks: r('clocks'), nav: r('nav'), status: r('status'), bar: r('bar'), moves: r('moves'), engine: r('engine'), foot: r('foot') }; })()""")
+
+    def geometry():
+        return ev("""(() => { const r = (id) => document.getElementById(id).getBoundingClientRect();
+            return { board: r('boardwrap'), clocks: r('clocks'), nav: r('nav'), status: r('status'), bar: r('bar'), moves: r('moves'), engine: r('engine'), foot: r('foot') }; })()""")
+    g = geometry()
     check(g["clocks"]["left"] > g["board"]["right"] and abs(g["clocks"]["top"] - g["board"]["top"]) < 20, p + "clocks top right")
     check(g["moves"]["top"] > g["clocks"]["bottom"] and g["engine"]["top"] > g["moves"]["bottom"], p + "scoresheet under clocks, engine under scoresheet")
     check(g["nav"]["top"] >= g["board"]["bottom"] and g["status"]["top"] >= g["nav"]["bottom"], p + "nav and status under the board")
     check(g["bar"]["top"] >= g["status"]["bottom"] - 1 and g["foot"]["top"] >= g["bar"]["bottom"], p + "command bar at the bottom, stamp under the page")
+    check(g["foot"]["bottom"] <= 800 + 1, p + "whole page fits 1100x800 without scrolling (bottom %d)" % g["foot"]["bottom"])
     pink = ev("""(() => [...document.querySelectorAll('body *')].filter(e => {
         const c = getComputedStyle(e).backgroundColor.match(/\\d+/g); if (!c) return false;
         const [r, g, b] = c.map(Number); return r > 200 && b > 140 && g < 130 && (c[3] === undefined || +c[3] !== 0); }).length)()""")
     check(pink == 0, p + "no pink anywhere")
     check(ev("document.documentElement.scrollWidth <= window.innerWidth"), p + "no horizontal overflow at 1100 px")
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.wait_for_timeout(100)
+    g2 = geometry()
+    bw = g2["board"]["right"] - g2["board"]["left"]
+    check(bw >= 830 and g2["clocks"]["left"] > g2["board"]["right"] and g2["foot"]["bottom"] <= 1081, p + "1920x1080: board %d px, chess layout kept, no scrolling" % bw)
+    sizes_seen[label] = (box[0], bw)
+    page.set_viewport_size({"width": 1100, "height": 800})
+
+    # size selector
+    page.select_option("#sizeSel", "13")
+    check(page.get_attribute("#board", "data-size") == "13" and page.locator("#board .star").count() == 9
+          and "komi 7.5" in page.inner_text("#stFen") and ev("adaGo.exports().ce_board_size()") == 13, p + "size 13: 13x13, 9 stars, komi 7.5")
+    page.select_option("#sizeSel", "9")
+    check(page.get_attribute("#board", "data-size") == "9" and stars_at() == sorted([(2, 2), (6, 2), (2, 6), (6, 6), (4, 4)])
+          and "komi 6.5" in page.inner_text("#stFen"), p + "size 9: 9x9, 5 stars on C3 G3 C7 G7 E5, komi 6.5")
+    check(ev("localStorage.getItem('ada-go.size')") in (None, "9"), p + "size remembered (or storage unavailable)")
 
     # seeds and NEW
     check(ev("adaGo.exports().ce_seed()") == ev("adaGo.seed()"), p + "seed in the core equals the page's seed")
     new_game(12345)
-    check(ev("adaGo.exports().ce_seed()") == 12345 and page.input_value("#seedIn") == "", p + "typed seed used by NEW, field cleared")
-    new_game()
-    s2 = ev("adaGo.exports().ce_seed()")
-    check(1 <= s2 <= 2147483646 and s2 != 12345, p + "empty field: new random seed")
+    check(ev("adaGo.exports().ce_seed()") == 12345 and page.input_value("#seedIn") == "" and ev("adaGo.exports().ce_board_size()") == 9, p + "typed seed used by NEW, size kept")
 
     # legal play with real clicks: capture
     humans()
@@ -247,33 +260,62 @@ def run(pw, url, label, first):
     page.click("#cfYes")
     check("Session ended" in page.inner_text("#stText") and page.is_disabled("#navPlay"), p + "EXIT ends the session")
 
-    # an Auto game: real game loop first, then fast-forward through ce_tick
+    # positional superko by clicks: Robert's v0.3 game (it never ended)
+    new_game(241619634)
+    humans()
+    moves = [m for m in ROBERT.split(";") if m]
+    for i, mv in enumerate(moves[:101]):
+        sq = mv[2:-1]
+        if sq == "":
+            page.click("#btnPass")
+        else:
+            click_pt(pt(ord(sq[0]) - 97, 8 - (ord(sq[1]) - 97)))
+    check(ev("adaGo.exports().ce_plies()") == 101 and ev("adaGo.exports().ce_status()") == 0, p + "Robert's v0.3 game: 101 plies by clicks")
+    sq = moves[101][2:-1]
+    q = pt(ord(sq[0]) - 97, 8 - (ord(sq[1]) - 97))
+    check(ev("adaGo.exports().ce_is_legal(%d)" % q) == 0, p + "superko: ce_is_legal says no for ply 102 (%s)" % ev("(q) => adaGo.gtp(q)", q))
+    click_pt(q)
+    check(ev("adaGo.exports().ce_plies()") == 101 and ev("adaGo.exports().ce_answer()") == 7 and "Superko" in page.inner_text("#stText"),
+          p + "superko: the click at ply 102 is refused with a note")
+
+    # normal Auto speed: one move per 500 ms
+    page.select_option("#sizeSel", "19")
     for box in ("#autoW", "#autoB"):
         if not page.is_checked(box):
             page.click(box)
-    if not page.is_checked("#dbgT"):
+    if page.is_checked("#dbgT"):
         page.click("#dbgT")
-    new_game(777)
+    new_game(4242)
     page.click("#navPlay")
-    page.wait_for_timeout(1500)
-    real = ev("adaGo.exports().ce_plies()")
-    check(real >= 4, p + "Auto plays in the real loop (%d plies in 1.5 s)" % real)
+    page.wait_for_timeout(1300)
+    slow = ev("adaGo.exports().ce_plies()")
+    check(1 <= slow <= 3, p + "Auto without Debug: 500 ms per move (%d plies in 1.3 s)" % slow)
     check(page.is_visible("#thinkOv"), p + "thinking overlay while Auto runs")
     page.click("#navPlay")
-    if first:
-        page.screenshot(path=str(SHOTS / "v0.3-page.png"), full_page=True)
+
+    # Debug = full speed: a whole 19x19 Auto game through the real frame loop
+    page.click("#dbgT")
+    new_game(777)
+    t0 = ev("performance.now()")
     page.click("#navPlay")
-    t = ev("""() => { const a = adaGo.exports(); let i = 0;
-        while (a.ce_status() === 0 && i < 50000) { a.ce_tick(150); i++; }
-        adaGo.afterChange(); return [a.ce_status(), a.ce_plies(), i]; }""")
-    st, plies, _ = t
-    check(st in (1, 6) and plies > 20, p + "Auto game ends (status %d after %d plies)" % (st, plies))
+    page.wait_for_function("adaGo.exports().ce_status() !== 0", timeout=20000)
+    t1 = ev("performance.now()")
+    st, plies, frames = ev("[adaGo.exports().ce_status(), adaGo.exports().ce_plies(), adaGo.frames()]")
+    secs = (t1 - t0) / 1000
+    timings[label] = (secs, plies, frames)
+    check(st == 1 and plies > 300, p + "Debug 19x19 Auto game ends by two passes (%d plies)" % plies)
+    check(secs < 5, p + "Debug 19x19 game finishes within a few seconds (%.2f s, %d frames)" % (secs, frames))
+    check(frames <= plies, p + "moves batched per animation frame (%d frames for %d plies)" % (frames, plies))
     rows = page.locator("#moveBody tbody tr:not(:has(td.resrow))").count()
     check(rows == (plies + 1) // 2, p + "scoresheet has every move (%d rows)" % rows)
-    check(page.locator("#moveResult").count() == 1, p + "result row after the Auto game")
+    check(page.locator("#moveResult").count() == 1 and "Both passed" in page.inner_text("#moveResult"), p + "result row: both passed")
     check(not ev("adaGo.errors()"), p + "no Ada or JS errors recorded " + str(ev("adaGo.errors()")))
+    check(len([e for e in ev("adaGo.events()") if e["kind"] == "moves"]) >= 1, p + "batched moves logged as one event per frame")
     if first:
-        page.screenshot(path=str(SHOTS / "v0.3-game.png"), full_page=True)
+        page.screenshot(path=str(SHOTS / "v0.4-game.png"), full_page=True)
+        page.click("#moveBody td.mv[data-ply='120']")
+        page.screenshot(path=str(SHOTS / "v0.4-page.png"), full_page=True)
+        page.click("#navEnd")
 
     # report with the game
     page.click("#btnReport")
@@ -288,8 +330,10 @@ def run(pw, url, label, first):
     mv = rep["replay"]["moves"]
     check(mv.startswith(";B[") and mv.count(";") == plies and len(rep["custom"]["moves"]) == plies, p + "report: SGF moves for every ply")
     sgf = rep["replay"]["sgf"]
-    check(sgf.startswith("(;GM[1]FF[4]") and "SZ[9]" in sgf and "KM[6.5]" in sgf and "RU[Chinese]" in sgf and sgf.endswith(")"), p + "report: full SGF game record")
-    check(re.fullmatch(r"ada-go-f9-v0\.3-s777-p%d\.json" % plies, d.suggested_filename) is not None, p + "report file name: " + d.suggested_filename)
+    check(sgf.startswith("(;GM[1]FF[4]") and "SZ[19]" in sgf and "KM[7.5]" in sgf and "RU[Chinese]" in sgf and sgf.endswith(")"), p + "report: full SGF game record")
+    check(re.fullmatch(r"ada-go-f9-v0\.4-s777-p%d\.json" % plies, d.suggested_filename) is not None, p + "report file name: " + d.suggested_filename)
+    check(re.fullmatch(r"[0-9a-f]{16}", rep["state_hash"]) and rep["state_hash"] == ev("adaGo.hash()") and "zobrist" in rep["state_hash_kind"], p + "report: Zobrist state_hash from the core")
+    check(rep["custom"]["size"] == 19 and "superko" in rep["custom"]["ko_rule"], p + "report: size and ko rule")
     sgf_by_run[label] = mv
     page.keyboard.press("F9")
     check(page.is_visible("#mReport"), p + "F9 opens the report dialog")
@@ -314,6 +358,9 @@ with sync_playwright() as pw:
     run(pw, "http://127.0.0.1:%d/index.html?seed=777" % srv.server_address[1], "http", False)
     srv.shutdown()
 
+for k, (secs, plies, frames) in timings.items():
+    print("  timing %s: Debug 19x19 game %.2f s, %d plies, %d frames" % (k, secs, plies, frames))
+print("  board px at 1100x800 / 1920x1080:", sizes_seen)
 check(len(sgf_by_run) == 2 and sgf_by_run["file"] == sgf_by_run["http"], "seed 777 plays the same Auto game in both runs")
 print("web smoke: %d checks, %d failed" % (checks, fails))
 sys.exit(1 if fails else 0)

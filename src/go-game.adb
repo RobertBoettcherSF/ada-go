@@ -2,17 +2,64 @@ with Go.Rules; use Go.Rules;
 
 package body Go.Game is
 
-   procedure New_Game (G : out Game_State; Seed : Natural) is
+   Slot_Mask : constant Unsigned_64 := Seen_Slots - 1;
+
+   function Seen_Before (G : Game_State; H : Unsigned_64) return Boolean is
+      I : Natural := Natural (H and Slot_Mask);
    begin
-      G := (Pos => <>, View => <>, Seed => Seed,
-            Rng => Go.Random.Seeded (Seed),
-            Plies => 0, View_Ply => 0, Moves => [others => <>],
-            Clock => [others => Default_Time_Ms],
-            Running => False, Auto => [others => False], Debug => False,
-            Since => 0, Status => Playing, End_Taken => False,
-            Last_Answer => Played);
-      Clear (G.Pos);
-      Clear (G.View);
+      if H = 0 then
+         return G.Seen_Zero;
+      end if;
+      loop
+         if G.Seen (I) = H then
+            return True;
+         elsif G.Seen (I) = 0 then
+            return False;
+         end if;
+         I := (I + 1) mod Seen_Slots;
+      end loop;
+   end Seen_Before;
+
+   procedure Remember (G : in out Game_State; H : Unsigned_64) is
+      I : Natural := Natural (H and Slot_Mask);
+   begin
+      if H = 0 then
+         G.Seen_Zero := True;
+         return;
+      end if;
+      --  The set never fills: at most Max_Plies + 1 of Seen_Slots slots.
+      while G.Seen (I) /= 0 and then G.Seen (I) /= H loop
+         I := (I + 1) mod Seen_Slots;
+      end loop;
+      if G.Seen (I) = 0 then
+         G.Seen (I) := H;
+         G.Seen_Count := G.Seen_Count + 1;
+      end if;
+   end Remember;
+
+   procedure New_Game (G : in out Game_State; Seed : Natural; Size : Board_Dim)
+   is
+   begin
+      Clear (G.Pos, Size);
+      Clear (G.View, Size);
+      G.Seed := Seed;
+      G.Rng := Go.Random.Seeded (Seed);
+      G.Plies := 0;
+      G.View_Ply := 0;
+      G.Clock := [others => Default_Time_Ms];
+      G.Running := False;
+      G.Auto := [others => False];
+      G.Debug := False;
+      G.Since := 0;
+      G.Status := Playing;
+      G.End_Taken := False;
+      G.Last_Answer := Played;
+      for I in G.Seen'Range loop
+         G.Seen (I) := 0;
+      end loop;
+      G.Seen_Zero := False;
+      G.Seen_Count := 0;
+      Remember (G, G.Pos.Hash);
    end New_Game;
 
    procedure Set_Auto (G : in out Game_State; C : Color; On : Boolean) is
@@ -49,6 +96,9 @@ package body Go.Game is
       G.Moves (G.Plies) := (Mv => Mv, Auto => Auto, Ms => G.Since,
                             Choices => Choices, Captured => Captured);
       G.Since := 0;
+      if Mv /= Pass_Move then
+         Remember (G, G.Pos.Hash);
+      end if;
       if Follow then
          G.View := G.Pos;
          G.View_Ply := G.Plies;
@@ -59,6 +109,24 @@ package body Go.Game is
          Finish (G, Ply_Limit);
       end if;
    end Record_Move;
+
+   function Check_Move (G : Game_State; Pt : Point) return Answer is
+      A : Analysis;
+      V : Verdict;
+      H : Unsigned_64;
+   begin
+      if Cell_At (G.Pos, Pt) /= Empty then
+         return Occupied;
+      end if;
+      Analyze (G.Pos, A);
+      Probe (G.Pos, A, Pt, V, H);
+      case V is
+         when Occupied  => return Occupied;
+         when Ko_Barred => return Ko_Barred;
+         when Suicide   => return Suicide;
+         when Ok        => return (if Seen_Before (G, H) then Superko else Played);
+      end case;
+   end Check_Move;
 
    function Human_Turn_Check (G : Game_State) return Answer is
      (if G.Status /= Playing then Game_Over
@@ -73,15 +141,13 @@ package body Go.Game is
    begin
       A := Human_Turn_Check (G);
       if A = Played then
+         A := Check_Move (G, Pt);
+      end if;
+      if A = Played then
          Play (G.Pos, Pt, V, Captured);
-         case V is
-            when Ok =>
-               G.Running := True;
-               Record_Move (G, Pt, False, 0, Captured);
-            when Occupied  => A := Occupied;
-            when Ko_Barred => A := Ko_Barred;
-            when Suicide   => A := Suicide;
-         end case;
+         pragma Assert (V = Ok);
+         G.Running := True;
+         Record_Move (G, Pt, False, 0, Captured);
       end if;
       G.Last_Answer := A;
    end Human_Play;
@@ -123,24 +189,31 @@ package body Go.Game is
       end if;
    end Resign;
 
-   --  The random Auto player: a uniformly chosen legal point that does not
-   --  fill one of its own simple eyes; a pass when there is none.
+   --  The random Auto player: a uniformly chosen legal point (board rules
+   --  and positional superko) that does not fill one of its own simple
+   --  eyes. When only eye-filling moves remain (or none), it passes, so
+   --  random games end with two passes.
    procedure Auto_Move (G : in out Game_State) is
-      type Cand_List is array (1 .. Point_Count) of Point;
-      Cands    : Cand_List := [others => 0];
+      type Cand_List is array (1 .. Max_Points) of Point;
+      Cands    : Cand_List;
       Count    : Natural := 0;
       Me       : constant Color := G.Pos.To_Move;
-      Pick     : Natural;
+      A        : Analysis;
       V        : Verdict;
+      H        : Unsigned_64;
+      Pick     : Natural;
       Captured : Natural;
    begin
-      for Pt in Point loop
+      Analyze (G.Pos, A);
+      for Pt in 0 .. Last (G.Pos) loop
          if Cell_At (G.Pos, Pt) = Empty
            and then not Is_Own_Eye (G.Pos, Pt, Me)
-           and then Is_Legal (G.Pos, Pt)
          then
-            Count := Count + 1;
-            Cands (Count) := Pt;
+            Probe (G.Pos, A, Pt, V, H);
+            if V = Ok and then not Seen_Before (G, H) then
+               Count := Count + 1;
+               Cands (Count) := Pt;
+            end if;
          end if;
       end loop;
       if Count = 0 then
@@ -180,6 +253,19 @@ package body Go.Game is
       end if;
    end Tick;
 
+   procedure Auto_Steps (G : in out Game_State; Max : Natural; Done : out Natural)
+   is
+   begin
+      Done := 0;
+      while Done < Max
+        and then G.Running and then G.Status = Playing
+        and then G.Auto (G.Pos.To_Move)
+      loop
+         Auto_Move (G);
+         Done := Done + 1;
+      end loop;
+   end Auto_Steps;
+
    procedure Nav_To (G : in out Game_State; Ply : Ply_Count) is
       Target   : constant Ply_Count := Natural'Min (Ply, G.Plies);
       V        : Verdict;
@@ -188,7 +274,7 @@ package body Go.Game is
       if Target = G.Plies then
          G.View := G.Pos;
       else
-         Clear (G.View);
+         Clear (G.View, G.Pos.Size);
          for I in 1 .. Target loop
             if G.Moves (I).Mv = Pass_Move then
                Pass (G.View);

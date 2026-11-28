@@ -1,22 +1,34 @@
 --  One game (item 4): the move list, clocks (10 minutes sudden death, flag
 --  fall loses), run/pause, seeded random Auto per side, replay (a viewed
---  ply) and the end of play (two passes, flag, resignation, ply cap).
---  Scoring after two passes is item 7, so a two-pass end has no winner yet.
+--  ply) and the end of play (two passes, flag, resignation). Since v0.4 it
+--  also keeps the set of boards seen so far for POSITIONAL SUPERKO: a stone
+--  may not recreate any earlier whole-board position (passes are always
+--  allowed). Scoring after two passes is item 7, so a two-pass end has no
+--  winner yet.
+with Interfaces; use Interfaces;
 with Go.Types;  use Go.Types;
 with Go.Board;  use Go.Board;
 with Go.Random;
 
 package Go.Game is
 
-   --  A cap on game length (random games end long before it on 9x9).
-   Max_Plies : constant := 4 * Point_Count;
+   --  A safety cap only: with superko and the eye rule, random games end
+   --  by two passes far below it (about 2.5 x the points at 19x19 in the
+   --  tests). It bounds the fixed move list.
+   Max_Plies : constant := 4_000;
 
    Pass_Move : constant := -1;
-   subtype Move is Integer range Pass_Move .. Point_Count - 1;
+   subtype Move is Integer range Pass_Move .. Max_Points - 1;
 
-   --  Auto plays after this think time (Debug mode plays faster).
+   --  Auto plays after this think time; Debug plays at once (the host
+   --  batches Debug moves per animation frame, v0.4).
    Auto_Delay_Ms  : constant := 500;
-   Debug_Delay_Ms : constant := 100;
+   Debug_Delay_Ms : constant := 0;
+
+   --  The boards seen in this game: an open-addressing set of Zobrist
+   --  hashes (at most one per ply plus the empty board).
+   Seen_Slots : constant := 8_192;   --  a power of two above 2 x Max_Plies
+   type Slot_Array is array (0 .. Seen_Slots - 1) of Unsigned_64;
 
    type Status_Code is
      (Playing, Two_Passes, Black_Flag, White_Flag,
@@ -24,7 +36,8 @@ package Go.Game is
 
    --  The answer to a human click or pass.
    type Answer is
-     (Played, Occupied, Ko_Barred, Suicide, Auto_Side, Game_Over, Viewing);
+     (Played, Occupied, Ko_Barred, Suicide, Auto_Side, Game_Over, Viewing,
+      Superko);
 
    type Ply_Record is record
       Mv       : Move := Pass_Move;
@@ -55,16 +68,29 @@ package Go.Game is
       Status     : Status_Code := Playing;
       End_Taken  : Boolean := False;
       Last_Answer : Answer := Played;
+      Seen       : Slot_Array;            --  0 = free slot
+      Seen_Zero  : Boolean := False;      --  the hash 0 (kept apart)
+      Seen_Count : Natural := 0;
    end record;
 
    function Is_Valid (G : Game_State) return Boolean is
      (Is_Valid (G.Pos) and then Is_Valid (G.View)
       and then G.View_Ply <= G.Plies);
 
-   --  A fresh game, paused, no Auto, full clocks.
-   procedure New_Game (G : out Game_State; Seed : Natural)
-     with Post => Is_Valid (G) and then G.Plies = 0
+   --  A fresh game on a Size x Size board, paused, no Auto, full clocks.
+   --  (In out: the big record is reset field by field, no temporaries.)
+   procedure New_Game (G : in out Game_State; Seed : Natural; Size : Board_Dim)
+     with Post => Is_Valid (G) and then G.Plies = 0 and then G.Pos.Size = Size
                   and then G.Status = Playing and then not G.Running;
+
+   --  Has this board (by hash) occurred in the game?
+   function Seen_Before (G : Game_State; H : Unsigned_64) return Boolean;
+
+   --  The full legality answer for a stone of the side to move in the live
+   --  position: the board rules, then positional superko. (Played = legal;
+   --  whose turn it is is not checked here.)
+   function Check_Move (G : Game_State; Pt : Point) return Answer
+     with Pre => Is_Valid (G) and then Pt <= Last (G.Pos);
 
    procedure Set_Auto (G : in out Game_State; C : Color; On : Boolean);
    procedure Set_Debug (G : in out Game_State; On : Boolean);
@@ -76,7 +102,7 @@ package Go.Game is
    --  game, with the board showing the latest position. A click while
    --  paused starts the clocks.
    procedure Human_Play (G : in out Game_State; Pt : Point; A : out Answer)
-     with Pre => Is_Valid (G), Post => Is_Valid (G);
+     with Pre => Is_Valid (G) and then Pt <= Last (G.Pos), Post => Is_Valid (G);
 
    procedure Human_Pass (G : in out Game_State; A : out Answer)
      with Pre => Is_Valid (G), Post => Is_Valid (G);
@@ -92,6 +118,11 @@ package Go.Game is
    --  fall loses) and lets an Auto side move. Changed when the game did.
    procedure Tick (G : in out Game_State; Dt : Natural; Changed : out Boolean)
      with Pre => Is_Valid (G), Post => Is_Valid (G);
+
+   --  Up to Max Auto moves at once (Debug at full speed): stops early when
+   --  the game ends, pauses, or a human side is to move. Done = moves made.
+   procedure Auto_Steps (G : in out Game_State; Max : Natural; Done : out Natural)
+     with Pre => Is_Valid (G), Post => Is_Valid (G) and then Done <= Max;
 
    --  Replay: 0 start, 1 back, 2 forward, 3 end.
    procedure Nav (G : in out Game_State; Cmd : Natural)

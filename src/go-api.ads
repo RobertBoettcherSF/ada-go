@@ -21,10 +21,17 @@ package Go.API is
 
    procedure Ce_New_Game (Seed : Integer)
      with Export, Convention => C, External_Name => "ce_new_game";
-   --  A fresh, paused game with no Auto; the seed drives Auto's choices.
+   --  A fresh, paused game with no Auto, at the size last set; the seed drives
+   --  Auto's choices.
 
    function Ce_Seed return Integer
      with Export, Convention => C, External_Name => "ce_seed";
+
+   function Ce_Set_Size (Size : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_set_size";
+   --  Board size 2 .. 19 (the page offers 9, 13, 19; default 19): starts a
+   --  new game of that size with the same seed and keeps it for the next
+   --  ce_new_game. 1 if done, 0 for a bad size.
 
    function Ce_Board_Size return Integer
      with Export, Convention => C, External_Name => "ce_board_size";
@@ -70,11 +77,13 @@ package Go.API is
    function Ce_Answer return Integer
      with Export, Convention => C, External_Name => "ce_answer";
    --  Why the last click or pass was refused: 0 played, 1 occupied, 2 ko, 3 suicide,
-   --  4 Auto's side, 5 game over, 6 viewing an earlier move.
+   --  4 Auto's side, 5 game over, 6 viewing an earlier move, 7 positional
+   --  superko (the stone would repeat an earlier board).
 
    function Ce_Is_Legal (Pt : Integer) return Integer
      with Export, Convention => C, External_Name => "ce_is_legal";
-   --  1 if the side to move may play Pt in the live position (rules only).
+   --  1 if the side to move may play Pt in the live position (board rules
+   --  and positional superko).
 
    function Ce_Liberties (Pt : Integer) return Integer
      with Export, Convention => C, External_Name => "ce_liberties";
@@ -116,6 +125,18 @@ package Go.API is
      with Export, Convention => C, External_Name => "ce_tick";
    --  Dt ms of host time passed (clamped to 0 .. 60000): runs the clock of the
    --  side to move and lets Auto move. 1 when the game changed.
+
+   function Ce_Auto_Steps (Max : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_auto_steps";
+   --  Debug at full speed: up to Max (0 .. 10000) Auto moves at once, no
+   --  think time; stops at the end, a pause or a human turn. Moves made.
+
+   function Ce_Hash_Hi return Integer
+     with Export, Convention => C, External_Name => "ce_hash_hi";
+   --  The Zobrist hash of the viewed board, high 32 bits (signed).
+
+   function Ce_Hash_Lo return Integer
+     with Export, Convention => C, External_Name => "ce_hash_lo";
 
    function Ce_Status return Integer
      with Export, Convention => C, External_Name => "ce_status";

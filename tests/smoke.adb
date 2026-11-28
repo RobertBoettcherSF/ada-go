@@ -1,30 +1,28 @@
---  Native smoke test: every unit once, contracts on, plus the named rules
---  suite of item 4 (liberties, capture, suicide, ko, pass, game). The checks
---  follow Go.Types.Board_Size, so the same smoke passes for 9, 13 or 19.
+--  Native smoke test: every unit, contracts on, plus the named rules suite
+--  (liberties, capture, suicide, ko, superko, pass, probe, game, size,
+--  auto, Robert's v0.3 game). Since v0.4 the board size is chosen at run
+--  time, so the geometry and rules sections run at 9, 13 and 19.
 with Ada.Text_IO;
 with Ada.Command_Line;
+with Interfaces;       use Interfaces;
 with Go;
 with Go.Types;         use Go.Types;
 with Go.Board;         use Go.Board;
-with Go.API;
 with Go.Rules;         use Go.Rules;
 with Go.Game;          use Go.Game;
+with Go.API;
+with Robert_Game;
 
 procedure Smoke is
    procedure Put_Line (S : String) renames Ada.Text_IO.Put_Line;
-   procedure New_Line is
-   begin
-      Ada.Text_IO.New_Line;
-   end New_Line;
 
-   Checks   : Natural := 0;
-   Failures : Natural := 0;
+   Checks      : Natural := 0;
+   Failures    : Natural := 0;
+   Suite_Start : Natural := 0;
 
-   --  Run-time copies of the compile-time constants, so a check that is
-   --  true for the chosen size is not flagged "always true" (-gnatwe).
+   --  Run-time copies of compile-time constants (no "always true" warnings).
    function Identity (N : Natural) return Natural is (N)
      with Inline_Always => False;
-   Size  : constant Natural := Identity (Board_Size);
    Major : constant Natural := Identity (Go.Version_Major);
    Minor : constant Natural := Identity (Go.Version_Minor);
 
@@ -37,645 +35,705 @@ procedure Smoke is
       end if;
    end Check;
 
-   --  Position is large on 19x19 only mildly, but keep the habit from
-   --  chess: big records live behind an access type and a renames.
-   type Position_Access is access Position;
-   P_Ref : constant Position_Access := new Position;
-   P     : Position renames P_Ref.all;
-
-   Expected_Stars : constant Natural :=
-     (if Size mod 2 = 0 or else Size < 7 then 0
-      elsif Size < 13 then 5 else 9);
-
-   --  The game state holds the whole move list: also behind an access.
-   type Game_Access is access Game_State;
-   G_Ref : constant Game_Access := new Game_State;
-   G     : Game_State renames G_Ref.all;
-   G2_Ref : constant Game_Access := new Game_State;
-   G2     : Game_State renames G2_Ref.all;
-
-   Far : constant Coord := Board_Size - 1;
-   Last_Captured : Natural := 0;
-   Suite_Start   : Natural := 0;
-
    procedure Suite (Name : String) is
    begin
-      Put_Line ("  rules/" & Name & ":" & Natural'Image (Checks - Suite_Start)
+      Put_Line ("  " & Name & ":" & Natural'Image (Checks - Suite_Start)
                 & " checks");
       Suite_Start := Checks;
    end Suite;
 
+   function Img (N : Integer) return String is
+      S : constant String := Integer'Image (N);
+   begin
+      return (if N < 0 then S else S (S'First + 1 .. S'Last));
+   end Img;
+
+   --  Big records live behind access types (the test side may allocate).
+   type Position_Access is access Position;
+   P_Ref : constant Position_Access := new Position;
+   P     : Position renames P_Ref.all;
+   type Game_Access is access Game_State;
+   G_Ref  : constant Game_Access := new Game_State;
+   G      : Game_State renames G_Ref.all;
+   G2_Ref : constant Game_Access := new Game_State;
+   G2     : Game_State renames G2_Ref.all;
+   type Analysis_Access is access Analysis;
+   A_Ref : constant Analysis_Access := new Analysis;
+   A     : Analysis renames A_Ref.all;
+
+   type Size_List is array (Positive range <>) of Board_Dim;
+   Sizes : constant Size_List := [9, 13, 19];
+   type Int_List is array (Positive range <>) of Integer;
+   Ko_Seq : constant Int_List :=
+     [To_Point (9, 3, 4), To_Point (9, 5, 5), To_Point (9, 4, 5),
+      To_Point (9, 5, 3), To_Point (9, 4, 3), To_Point (9, 6, 4),
+      To_Point (9, 0, 8), To_Point (9, 4, 4), To_Point (9, 5, 4)];
+   Api_Seq : constant Int_List := [31, 40, 49, 8, 39, 80];
+
+   Sz            : Board_Dim := 9;   --  size of the rules section running
+   Last_Captured : Natural := 0;
+
+   function Pt (Col, Row : Coord) return Point is (To_Point (Sz, Col, Row));
+   function Far return Coord is (Sz - 1);
+
    procedure Put (Col, Row : Coord; C : Cell) is
    begin
-      Set_Cell (P, To_Point (Col, Row), C);
+      Set_Cell (P, Pt (Col, Row), C);
    end Put;
 
-   function Stone (Col, Row : Coord) return Cell is
-     (Cell_At (P, To_Point (Col, Row)));
+   function Stone (Col, Row : Coord) return Cell is (Cell_At (P, Pt (Col, Row)));
 
-   --  Plays for the side to move in P.
    function Try (Col, Row : Coord) return Verdict is
       V : Verdict;
       N : Natural;
    begin
-      Play (P, To_Point (Col, Row), V, N);
+      Play (P, Pt (Col, Row), V, N);
       Last_Captured := N;
       return V;
    end Try;
 
    function Libs (Col, Row : Coord) return Natural is
-     (Liberties (P, To_Point (Col, Row)));
+     (Liberties (P, Pt (Col, Row)));
 
-   --  Runs G (both sides Auto) to its end, at most Limit ticks of 500 ms.
-   procedure Run_Auto (X : in out Game_State; Seed : Natural) is
-      Changed : Boolean;
+   procedure Human (X : in out Game_State; Col, Row : Coord; Ans : out Answer) is
    begin
-      New_Game (X, Seed);
+      Human_Play (X, To_Point (X.Pos.Size, Col, Row), Ans);
+   end Human;
+
+   --  Both sides Auto at full speed until the game ends.
+   procedure Run_Auto (X : in out Game_State; Seed : Natural; Size : Board_Dim) is
+      Done : Natural;
+   begin
+      New_Game (X, Seed, Size);
       Set_Auto (X, Black, True);
       Set_Auto (X, White, True);
+      Set_Debug (X, True);
       Toggle_Run (X);
-      for I in 1 .. 4 * Max_Plies loop
-         Tick (X, 500, Changed);
-         exit when X.Status /= Playing;
-      end loop;
+      Auto_Steps (X, Max_Plies, Done);
    end Run_Auto;
-begin
-   Put_Line ("Go smoke, board" & Size'Image & " x" & Size'Image);
 
-   --  Go, Go.Types
-   Check (Major = 0 and then Minor = 3, "version 0.3");
-   Check (Opponent (Black) = White and then Opponent (White) = Black,
-          "Opponent");
-   Check (Stone_Of (Black) = Black_Stone and then Stone_Of (White) = White_Stone,
-          "Stone_Of");
-   Check (Point_Count = Size * Size, "Point_Count");
-   Check (Size in 2 .. Max_Board_Size, "Board_Size in range");
-   declare
-      Round_Trip : Boolean := True;
-      Distinct   : Boolean := True;
-      Seen       : array (Point) of Boolean := [others => False];
-   begin
-      for Row in Coord loop
-         for Col in Coord loop
-            declare
-               Pt : constant Point := To_Point (Col, Row);
-            begin
-               if Col_Of (Pt) /= Col or else Row_Of (Pt) /= Row then
-                  Round_Trip := False;
-               end if;
-               if Seen (Pt) then
-                  Distinct := False;
-               end if;
-               Seen (Pt) := True;
-            end;
-         end loop;
-      end loop;
-      Check (Round_Trip, "To_Point / Col_Of / Row_Of round trip");
-      Check (Distinct and then (for all S of Seen => S),
-             "every point reached exactly once");
-   end;
-   Check (To_Point (0, 0) = 0 and then To_Point (Board_Size - 1, 0) = Board_Size - 1
-          and then To_Point (0, Board_Size - 1) = Point_Count - Board_Size
-          and then To_Point (Board_Size - 1, Board_Size - 1) = Point_Count - 1,
-          "corner points");
-
-   --  Go.Board: empty board
-   Clear (P);
-   Check (Is_Valid (P), "Clear gives a valid position");
-   Check (P.To_Move = Black, "Black moves first");
-   Check (Count (P, Black) = 0 and then Count (P, White) = 0, "no stones");
-   Check ((for all Pt in Point => Cell_At (P, Pt) = Empty), "all empty");
-
-   --  Set_Cell and the counters
-   Set_Cell (P, To_Point (0, 0), Black_Stone);
-   Set_Cell (P, To_Point (1, 0), White_Stone);
-   Set_Cell (P, To_Point (1, 1), Black_Stone);
-   Check (Count (P, Black) = 2 and then Count (P, White) = 1, "counts 2/1");
-   Check (Cell_At (P, To_Point (1, 0)) = White_Stone, "white stone at B1");
-   Set_Cell (P, To_Point (1, 0), Black_Stone);   --  overwrite white with black
-   Check (Count (P, Black) = 3 and then Count (P, White) = 0, "overwrite 3/0");
-   Set_Cell (P, To_Point (1, 0), Empty);
-   Set_Cell (P, To_Point (1, 0), Empty);         --  empty twice is harmless
-   Check (Count (P, Black) = 2 and then Count (P, White) = 0, "remove 2/0");
-   Check (Is_Valid (P), "valid after edits");
-   P.Black_Count := 99;                          --  break the invariant
-   Check (not Is_Valid (P), "Is_Valid sees a wrong counter");
-   Clear (P);
-   Check (Is_Valid (P) and then Count (P, Black) = 0, "Clear repairs");
-   Set_To_Move (P, White);
-   Check (P.To_Move = White and then Is_Valid (P), "Set_To_Move");
-
-   --  Last move
-   Clear (P);
-   Check (P.Last_Move = No_Point, "no last move on a new board");
-   Set_Last_Move (P, To_Point (2, 3));
-   Check (P.Last_Move = To_Point (2, 3) and then Is_Valid (P), "Set_Last_Move");
-   Set_Last_Move (P, No_Point);
-   Check (P.Last_Move = No_Point, "last move cleared");
-   Set_Last_Move (P, To_Point (1, 1));
-   Clear (P);
-   Check (P.Last_Move = No_Point, "Clear forgets the last move");
-
-   --  Defaults
-   Check (Default_Time_Ms = Identity (600_000), "10 minutes");
-   Check (Default_Komi_X10 = (if Size < 13 then 65 else 75), "default komi");
-
-   --  Neighbours
-   declare
+   ------------------------------------------------------------------
+   procedure Geometry (Size : Board_Dim) is
+      S        : constant String := Img (Size) & "x" & Img (Size);
+      Round    : Boolean := True;
       Total    : Natural := 0;
       Corners  : Natural := 0;
       Edges    : Natural := 0;
       Inner    : Natural := 0;
-      Symmetric : Boolean := True;
-      Distinct  : Boolean := True;
+      Sym      : Boolean := True;
+      Distinct : Boolean := True;
+      Expected_Stars : constant Natural :=
+        (if Size mod 2 = 0 or else Size < 7 then 0
+         elsif Size < 13 then 5 else 9);
    begin
-      for Pt in Point loop
+      for Row in 0 .. Size - 1 loop
+         for Col in 0 .. Size - 1 loop
+            if Col_Of (Size, To_Point (Size, Col, Row)) /= Col
+              or else Row_Of (Size, To_Point (Size, Col, Row)) /= Row
+              or else To_Point (Size, Col, Row) /= Row * Size + Col
+            then
+               Round := False;
+            end if;
+         end loop;
+      end loop;
+      Check (Round, S & ": To_Point / Col_Of / Row_Of round trip");
+      for Q in 0 .. Size * Size - 1 loop
          declare
-            N : constant Positive := Neighbour_Count (Pt);
+            N : constant Positive := Neighbour_Count (Size, Q);
          begin
             Total := Total + N;
-            case N is
-               when 2 => Corners := Corners + 1;
-               when 3 => Edges := Edges + 1;
-               when others => Inner := Inner + 1;
-            end case;
+            if Size > 2 then
+               case N is
+                  when 2 => Corners := Corners + 1;
+                  when 3 => Edges := Edges + 1;
+                  when others => Inner := Inner + 1;
+               end case;
+            end if;
             for I in 1 .. N loop
                declare
-                  Q : constant Point := Neighbour (Pt, I);
+                  R    : constant Point := Neighbour (Size, Q, I);
                   Back : Boolean := False;
                begin
-                  for J in 1 .. Neighbour_Count (Q) loop
-                     if Neighbour (Q, J) = Pt then
-                        Back := True;
-                     end if;
+                  for J in 1 .. Neighbour_Count (Size, R) loop
+                     Back := Back or else Neighbour (Size, R, J) = Q;
                   end loop;
-                  if not Back then
-                     Symmetric := False;
-                  end if;
+                  Sym := Sym and then Back;
                   for J in 1 .. I - 1 loop
-                     if Neighbour (Pt, J) = Q then
-                        Distinct := False;
-                     end if;
+                     Distinct := Distinct and then Neighbour (Size, Q, J) /= R;
                   end loop;
                end;
             end loop;
          end;
       end loop;
-      Check (Corners = 4, "4 corners");
-      Check (Edges = 4 * (Board_Size - 2), "edge points");
-      Check (Inner = (Board_Size - 2) * (Board_Size - 2), "inner points");
-      Check (Total = 4 * Board_Size * (Board_Size - 1),
-             "sum of neighbour counts = 2 * number of lines between points");
-      Check (Symmetric, "neighbour relation is symmetric");
-      Check (Distinct, "neighbours of a point are distinct");
-   end;
-   Check (Neighbour (To_Point (0, 0), 1) = To_Point (1, 0)
-          and then Neighbour (To_Point (0, 0), 2) = To_Point (0, 1),
-          "corner neighbour order (right, up)");
-   Check (Neighbour (To_Point (1, 1), 1) = To_Point (0, 1)
-          and then Neighbour (To_Point (1, 1), 2) = To_Point (2, 1)
-          and then Neighbour (To_Point (1, 1), 3) = To_Point (1, 0)
-          and then Neighbour (To_Point (1, 1), 4) = To_Point (1, 2),
-          "inner neighbour order (left, right, down, up)");
-
-   --  Star points
-   Check (Star_Count = Expected_Stars, "star point count");
-   declare
-      Distinct : Boolean := True;
-      Rotated  : Boolean := True;
-   begin
-      for I in 1 .. Star_Count loop
+      if Size > 2 then
+         Check (Corners = 4 and then Edges = 4 * (Size - 2)
+                and then Inner = (Size - 2) * (Size - 2),
+                S & ": corner, edge and inner points");
+      end if;
+      Check (Total = 4 * Size * (Size - 1), S & ": neighbour sum");
+      Check (Sym and then Distinct, S & ": neighbours symmetric and distinct");
+      Check (Star_Count (Size) = Expected_Stars, S & ": star point count");
+      if Star_Count (Size) > 0 then
          declare
-            S : constant Point := Star_Point (I);
-            R : constant Point :=
-              To_Point (Board_Size - 1 - Col_Of (S), Board_Size - 1 - Row_Of (S));
-            Found : Boolean := False;
+            Rot : Boolean := True;
          begin
-            for J in 1 .. Star_Count loop
-               if Star_Point (J) = R then
-                  Found := True;
-               end if;
-               if J < I and then Star_Point (J) = S then
-                  Distinct := False;
+            for I in 1 .. Star_Count (Size) loop
+               declare
+                  St : constant Point := Star_Point (Size, I);
+                  R  : constant Point :=
+                    To_Point (Size, Size - 1 - Col_Of (Size, St),
+                              Size - 1 - Row_Of (Size, St));
+                  Found : Boolean := False;
+               begin
+                  for J in 1 .. Star_Count (Size) loop
+                     Found := Found or else Star_Point (Size, J) = R;
+                  end loop;
+                  Rot := Rot and then Found;
+               end;
+            end loop;
+            Check (Rot, S & ": star points symmetric under 180 degrees");
+            Check (Star_Point (Size, 5) = To_Point (Size, Size / 2, Size / 2),
+                   S & ": tengen is star point 5");
+            Check (Col_Of (Size, Star_Point (Size, 1)) = (if Size < 13 then 2 else 3),
+                   S & ": corner stars on the 3rd (small) or 4th line");
+         end;
+      end if;
+   end Geometry;
+
+   ------------------------------------------------------------------
+   --  The board-rules suites, run at one size (coordinates near A1 plus
+   --  the far corner, so the same cases work at 9, 13 and 19).
+   procedure Rules_At (Size : Board_Dim) is
+      S : constant String := Img (Size) & ": ";
+   begin
+      Sz := Size;
+      --  liberties
+      Clear (P, Sz);
+      Put (4, 4, Black_Stone);
+      Check (Libs (4, 4) = 4, S & "liberties: lone stone has 4");
+      Put (0, 0, Black_Stone);
+      Check (Libs (0, 0) = 2, S & "liberties: corner stone has 2");
+      Put (3, 0, White_Stone);
+      Check (Libs (3, 0) = 3, S & "liberties: edge stone has 3");
+      Put (Far, Far, White_Stone);
+      Check (Libs (Far, Far) = 2, S & "liberties: far corner has 2");
+      Clear (P, Sz);
+      Put (2, 2, Black_Stone);
+      Put (3, 2, Black_Stone);
+      Check (Libs (2, 2) = 6 and then Group_Size (P, Pt (2, 2)) = 2,
+             S & "liberties: two joined stones share 6");
+      Put (3, 3, Black_Stone);
+      Check (Libs (2, 2) = 7 and then Group_Size (P, Pt (3, 3)) = 3,
+             S & "liberties: shared liberty counts once in an L of 3");
+      Clear (P, Sz);
+      Put (2, 2, Black_Stone);
+      Put (3, 3, Black_Stone);
+      Check (Group_Size (P, Pt (2, 2)) = 1, S & "liberties: diagonals not connected");
+      Put (3, 2, White_Stone);
+      Check (Libs (2, 2) = 3 and then Libs (3, 2) = 2,
+             S & "liberties: an enemy stone takes a liberty");
+      Check (Libs (5, 5) = 0 and then Group_Size (P, Pt (5, 5)) = 0,
+             S & "liberties: empty point has none");
+
+      --  capture
+      Clear (P, Sz);
+      Put (4, 4, White_Stone);
+      Put (3, 4, Black_Stone);
+      Put (5, 4, Black_Stone);
+      Put (4, 3, Black_Stone);
+      Check (Try (4, 5) = Ok and then Last_Captured = 1
+             and then Stone (4, 4) = Empty and then Count (P, White) = 0
+             and then P.Prisoners (Black) = 1 and then P.Ko = No_Point,
+             S & "capture: single stone, no ko");
+      Clear (P, Sz);
+      Put (Far, Far, White_Stone);
+      Put (Far - 1, Far, Black_Stone);
+      Check (Try (Far, Far - 1) = Ok and then Stone (Far, Far) = Empty,
+             S & "capture: far corner stone");
+      Clear (P, Sz);
+      Put (2, 0, White_Stone);
+      Put (3, 0, White_Stone);
+      Put (2, 1, White_Stone);
+      Put (3, 1, White_Stone);
+      Put (1, 0, Black_Stone);
+      Put (4, 0, Black_Stone);
+      Put (1, 1, Black_Stone);
+      Put (4, 1, Black_Stone);
+      Put (2, 2, Black_Stone);
+      Check (Try (3, 2) = Ok and then Last_Captured = 4
+             and then Count (P, White) = 0 and then P.Prisoners (Black) = 4,
+             S & "capture: large group of 4");
+      Check (Libs (3, 2) = 6 and then Libs (1, 0) = 5,
+             S & "capture: captured points become liberties");
+      Clear (P, Sz);
+      Put (0, 0, White_Stone);
+      Put (2, 0, White_Stone);
+      Put (0, 1, Black_Stone);
+      Put (2, 1, Black_Stone);
+      Put (3, 0, Black_Stone);
+      Check (Try (1, 0) = Ok and then Last_Captured = 2 and then P.Ko = No_Point,
+             S & "capture: two groups at once, never ko");
+
+      --  suicide
+      Clear (P, Sz);
+      Put (1, 0, Black_Stone);
+      Put (0, 1, Black_Stone);
+      Set_To_Move (P, White);
+      declare
+         Before : constant Position := P;
+      begin
+         Check (Try (0, 0) = Suicide and then P = Before,
+                S & "suicide: refused, position unchanged");
+      end;
+      Clear (P, Sz);
+      Put (0, 0, White_Stone);
+      Put (2, 0, Black_Stone);
+      Put (1, 1, Black_Stone);
+      Put (0, 1, Black_Stone);
+      Set_To_Move (P, White);
+      Check (Try (1, 0) = Suicide, S & "suicide: two-stone suicide refused");
+      Clear (P, Sz);
+      Put (1, 0, Black_Stone);
+      Put (0, 1, Black_Stone);
+      Put (2, 0, White_Stone);
+      Put (1, 1, White_Stone);
+      Put (0, 2, White_Stone);
+      Set_To_Move (P, White);
+      Check (Try (0, 0) = Ok and then Last_Captured = 2,
+             S & "suicide: a no-liberty point that captures is legal");
+      Check (Try (0, 0) = Occupied, S & "occupied point refused");
+
+      --  ko (board rules: simple ko)
+      Clear (P, Sz);
+      Put (3, 4, Black_Stone);
+      Put (4, 5, Black_Stone);
+      Put (4, 3, Black_Stone);
+      Put (5, 5, White_Stone);
+      Put (5, 3, White_Stone);
+      Put (6, 4, White_Stone);
+      Put (4, 4, White_Stone);
+      Check (Try (5, 4) = Ok and then P.Ko = Pt (4, 4), S & "ko: taken point barred");
+      Check (Try (4, 4) = Ko_Barred, S & "ko: immediate retake refused");
+      Check (Try (Far, Far) = Ok and then P.Ko = No_Point, S & "ko: a move elsewhere lifts the bar");
+      Check (Try (Far, 0) = Ok and then Try (4, 4) = Ok and then P.Ko = Pt (5, 4),
+             S & "ko: retake, now the other side is barred");
+      Pass (P);
+      Check (P.Ko = No_Point, S & "ko: a pass lifts the bar");
+
+      --  pass
+      Clear (P, Sz);
+      Pass (P);
+      Check (P.Passes = 1 and then P.To_Move = White, S & "pass: count and turn");
+      Check (Try (2, 2) = Ok and then P.Passes = 0, S & "pass: a stone resets the count");
+   end Rules_At;
+
+   --  Probe and Analyze agree with Play and Liberties on every point of
+   --  the positions of a seeded game.
+   procedure Probe_At (Size : Board_Dim; Seed : Natural; Agree, Libs_Ok : in out Boolean) is
+      V1, V2 : Verdict;
+      H      : Unsigned_64;
+      N      : Natural;
+      Q      : Position;
+   begin
+      Run_Auto (G, Seed, Size);
+      Clear (P, Size);
+      for I in 1 .. G.Plies loop
+         if I mod 7 = 0 then
+            Analyze (P, A);
+            for X in 0 .. Last (P) loop
+               if Cell_At (P, X) /= Empty then
+                  Libs_Ok := Libs_Ok
+                    and then A.Libs (A.Group (X)) = Liberties (P, X)
+                    and then A.Stones (A.Group (X)) = Group_Size (P, X);
+               else
+                  Probe (P, A, X, V1, H);
+                  Q := P;
+                  Play (Q, X, V2, N);
+                  Agree := Agree and then V1 = V2
+                    and then (V1 /= Ok or else H = Q.Hash);
                end if;
             end loop;
-            if not Found then
-               Rotated := False;
-            end if;
-         end;
+         end if;
+         if G.Moves (I).Mv = Pass_Move then
+            Pass (P);
+         else
+            Play (P, G.Moves (I).Mv, V1, N);
+         end if;
       end loop;
-      Check (Distinct, "star points are distinct");
-      Check (Rotated, "star points are symmetric under 180 degrees");
-   end;
-   if Star_Count > 0 then
-      Check (Star_Point (5) = To_Point (Board_Size / 2, Board_Size / 2),
-             "tengen is star point 5");
-   end if;
-   if Size = 19 then
-      Check (Col_Of (Star_Point (1)) = 3 and then Row_Of (Star_Point (1)) = 3
-             and then Col_Of (Star_Point (4)) = 15
-             and then Row_Of (Star_Point (4)) = 15
-             and then Col_Of (Star_Point (8)) = 9
-             and then Row_Of (Star_Point (8)) = 3,
-             "19x19 star points are on the 4th, 10th and 16th lines");
-   elsif Size = 13 then
-      Check (Col_Of (Star_Point (1)) = 3 and then Col_Of (Star_Point (4)) = 9
-             and then Col_Of (Star_Point (8)) = 6,
-             "13x13 star points are on the 4th, 7th and 10th lines");
-   elsif Size = 9 then
-      Check (Col_Of (Star_Point (1)) = 2 and then Row_Of (Star_Point (1)) = 2
-             and then Col_Of (Star_Point (4)) = 6
-             and then Row_Of (Star_Point (4)) = 6,
-             "9x9 star points are on the 3rd and 7th lines");
-   end if;
+   end Probe_At;
 
-   ------------------------------------------------------------------
-   --  Rules suite (item 4)
-   ------------------------------------------------------------------
+   --  At a two-pass end, neither side had a move that is legal (rules and
+   --  superko) and does not fill its own eye.
+   function No_Moves_Left (X : Game_State) return Boolean is
+      Q : Position := X.Pos;
+      V : Verdict;
+      H : Unsigned_64;
+   begin
+      for C in Color loop
+         Q.To_Move := C;
+         Analyze (Q, A);
+         for Y in 0 .. Last (Q) loop
+            if Cell_At (Q, Y) = Empty and then not Is_Own_Eye (Q, Y, C) then
+               Probe (Q, A, Y, V, H);
+               if V = Ok and then not Seen_Before (X, H) then
+                  return False;
+               end if;
+            end if;
+         end loop;
+      end loop;
+      return True;
+   end No_Moves_Left;
+
+   --  No board occurs twice in the game (replayed on the side).
+   function All_Boards_Distinct (X : Game_State) return Boolean is
+      type Hash_List is array (0 .. Max_Plies) of Unsigned_64;
+      type Hash_Access is access Hash_List;
+      L : constant Hash_Access := new Hash_List;
+      K : Natural := 0;
+      V : Verdict;
+      N : Natural;
+   begin
+      Clear (P, X.Pos.Size);
+      L (0) := P.Hash;
+      for I in 1 .. X.Plies loop
+         if X.Moves (I).Mv = Pass_Move then
+            Pass (P);
+         else
+            Play (P, X.Moves (I).Mv, V, N);
+            K := K + 1;
+            L (K) := P.Hash;
+            for J in 0 .. K - 1 loop
+               if L (J) = L (K) then
+                  return False;
+               end if;
+            end loop;
+         end if;
+      end loop;
+      return P = X.Pos;
+   end All_Boards_Distinct;
+
+begin
+   Put_Line ("Go smoke (runtime board size: 9, 13, 19)");
+   Check (Major = 0 and then Minor = 4, "version 0.4");
+   Check (Opponent (Black) = White and then Stone_Of (White) = White_Stone, "Opponent / Stone_Of");
+   Check (Max_Points = Identity (361) and then Default_Board_Size = Identity (19),
+          "storage for 19x19, default size 19");
+   Check (Default_Komi_X10 (9) = 65 and then Default_Komi_X10 (12) = 65
+          and then Default_Komi_X10 (13) = 75 and then Default_Komi_X10 (19) = 75,
+          "komi 6.5 up to 12, 7.5 from 13");
+   for Size in Board_Dim loop
+      Geometry (Size);
+   end loop;
+   Suite ("geometry (sizes 2..19)");
+
+   --  Position, counters and the Zobrist hash
+   Clear (P, 9);
+   Check (Is_Valid (P) and then P.Size = 9 and then P.Hash = Empty_Board_Hash,
+          "Clear: valid empty 9x9");
+   Set_Cell (P, 0, Black_Stone);
+   Set_Cell (P, 1, White_Stone);
+   Check (Count (P, Black) = 1 and then Count (P, White) = 1
+          and then P.Hash = (Empty_Board_Hash xor Key (0, Black_Stone) xor Key (1, White_Stone)),
+          "Set_Cell keeps counts and the hash");
+   Set_Cell (P, 1, Black_Stone);
+   Set_Cell (P, 1, Empty);
+   Set_Cell (P, 0, Empty);
+   Check (P.Hash = Empty_Board_Hash and then Is_Valid (P), "hash returns with the board");
+   Check (Key (0, Black_Stone) /= Key (0, White_Stone)
+          and then Key (0, Black_Stone) /= Key (1, Black_Stone)
+          and then Key (360, White_Stone) /= 0, "keys differ by point and colour");
+   P.Hash := P.Hash xor 1;
+   Check (not Is_Valid (P), "Is_Valid sees a wrong hash");
+   Clear (P, 9);
+   P.Cells (100) := Black_Stone;
+   P.Black_Count := 1;
+   P.Hash := Board_Hash (P);
+   Check (not Is_Valid (P), "Is_Valid sees a stone off the live board");
+   Clear (P, 19);
+   Set_Last_Move (P, 360);
+   Check (P.Last_Move = 360 and then Is_Valid (P), "19x19 uses points up to 360");
+   Suite ("board");
+
    Put_Line ("rules suite:");
-   Suite_Start := Checks;
+   for Size of Sizes loop
+      Rules_At (Size);
+   end loop;
+   Suite ("rules/liberties+capture+suicide+ko+pass x3 sizes");
 
-   --  liberties
-   Clear (P);
-   Put (4, 4, Black_Stone);
-   Check (Libs (4, 4) = 4, "liberties: lone stone in the middle has 4");
-   Put (0, 0, Black_Stone);
-   Check (Libs (0, 0) = 2, "liberties: corner stone has 2");
-   Put (3, 0, White_Stone);
-   Check (Libs (3, 0) = 3, "liberties: edge stone has 3");
-   Clear (P);
-   Put (2, 2, Black_Stone);
-   Put (3, 2, Black_Stone);
-   Check (Libs (2, 2) = 6 and then Libs (3, 2) = 6
-          and then Group_Size (P, To_Point (2, 2)) = 2,
-          "liberties: two joined stones share 6");
-   Put (3, 3, Black_Stone);
-   Check (Libs (2, 2) = 7 and then Group_Size (P, To_Point (3, 3)) = 3,
-          "liberties: shared liberty (C4) counts once in an L of 3");
-   Clear (P);
-   Put (2, 2, Black_Stone);
-   Put (3, 3, Black_Stone);
-   Check (Group_Size (P, To_Point (2, 2)) = 1 and then Libs (2, 2) = 4,
-          "liberties: diagonal stones are not connected");
-   Put (3, 2, White_Stone);
-   Check (Libs (2, 2) = 3 and then Libs (3, 2) = 2,
-          "liberties: an enemy stone takes a liberty");
-   Check (Libs (5, 5) = 0 and then Group_Size (P, To_Point (5, 5)) = 0,
-          "liberties: empty point has none");
-   Suite ("liberties");
-
-   --  capture
-   Clear (P);
-   Put (4, 4, White_Stone);
-   Put (3, 4, Black_Stone);
-   Put (5, 4, Black_Stone);
-   Put (4, 3, Black_Stone);
-   Check (Libs (4, 4) = 1, "capture: white stone in atari");
-   Check (Try (4, 5) = Ok and then Last_Captured = 1
-          and then Stone (4, 4) = Empty and then Count (P, White) = 0
-          and then P.Prisoners (Black) = 1,
-          "capture: single stone in the middle");
-   Check (P.Ko = No_Point, "capture: no ko when the capturer keeps liberties");
-   Check (P.To_Move = White and then P.Last_Move = To_Point (4, 5),
-          "capture: turn passes, last move set");
-   Clear (P);
-   Put (0, 0, White_Stone);
-   Put (1, 0, Black_Stone);
-   Check (Try (0, 1) = Ok and then Stone (0, 0) = Empty and then Last_Captured = 1,
-          "capture: corner stone");
-   Clear (P);
-   Put (4, 0, White_Stone);
-   Put (3, 0, Black_Stone);
-   Put (5, 0, Black_Stone);
-   Check (Try (4, 1) = Ok and then Stone (4, 0) = Empty, "capture: edge stone");
-   Clear (P);
-   Put (2, 0, White_Stone);
-   Put (3, 0, White_Stone);
-   Put (2, 1, White_Stone);
-   Put (3, 1, White_Stone);
-   Check (Libs (2, 0) = 6, "capture: square of 4 on the edge has 6 liberties");
-   Put (1, 0, Black_Stone);
-   Put (4, 0, Black_Stone);
-   Put (1, 1, Black_Stone);
-   Put (4, 1, Black_Stone);
-   Put (2, 2, Black_Stone);
-   Check (Libs (3, 1) = 1, "capture: large group in atari");
-   Check (Try (3, 2) = Ok and then Last_Captured = 4
-          and then Count (P, White) = 0 and then P.Prisoners (Black) = 4,
-          "capture: large group of 4");
-   Check (Libs (3, 2) = 6 and then Libs (1, 0) = 5,
-          "capture: captured points become liberties");
-   Clear (P);
-   Put (0, 0, White_Stone);
-   Put (2, 0, White_Stone);
-   Put (0, 1, Black_Stone);
-   Put (2, 1, Black_Stone);
-   Put (3, 0, Black_Stone);
-   Check (Try (1, 0) = Ok and then Last_Captured = 2
-          and then Stone (0, 0) = Empty and then Stone (2, 0) = Empty,
-          "capture: two groups at once");
-   Check (P.Ko = No_Point, "capture: taking two stones is never ko");
-   Suite ("capture");
-
-   --  suicide
-   Clear (P);
-   Put (1, 0, Black_Stone);
-   Put (0, 1, Black_Stone);
-   Set_To_Move (P, White);
+   --  superko: the history of boards
    declare
-      Before : constant Position := P;
+      Ans : Answer;
    begin
-      Check (Try (0, 0) = Suicide, "suicide: single stone refused");
-      Check (P = Before, "suicide: refusal leaves the position unchanged");
-      Check (Check (P, To_Point (0, 0)) = Suicide
-             and then not Is_Legal (P, To_Point (0, 0)),
-             "suicide: Check and Is_Legal agree");
+      New_Game (G, 1, 9);
+      Check (Seen_Before (G, Empty_Board_Hash) and then G.Seen_Count = 1,
+             "superko: the empty board is remembered");
+      Human (G, 2, 2, Ans);
+      Check (Seen_Before (G, G.Pos.Hash) and then G.Seen_Count = 2,
+             "superko: each new board is remembered");
+      Check (not Seen_Before (G, G.Pos.Hash xor Key (3, White_Stone))
+             and then not Seen_Before (G, 0), "superko: unseen boards are not");
+      Human_Pass (G, Ans);
+      Check (G.Seen_Count = 2, "superko: a pass adds no board");
+      --  The ko shape: simple ko and superko agree on the immediate retake.
+      New_Game (G, 1, 9);
+      for M of Ko_Seq loop
+         Human_Play (G, M, Ans);
+      end loop;
+      Check (Check_Move (G, To_Point (9, 4, 4)) = Ko_Barred, "superko: ko retake barred");
+      Human_Pass (G, Ans);
+      Human (G, 8, 8, Ans);
+      Human (G, 4, 4, Ans);
+      Check (Ans = Played, "superko: a retake that makes a new board is legal");
    end;
-   Clear (P);
-   Put (0, 0, White_Stone);
-   Put (2, 0, Black_Stone);
-   Put (1, 1, Black_Stone);
-   Put (0, 1, Black_Stone);
-   Set_To_Move (P, White);
-   Check (Try (1, 0) = Suicide and then Stone (1, 0) = Empty
-          and then Stone (0, 0) = White_Stone,
-          "suicide: two-stone suicide refused");
-   Clear (P);
-   Put (1, 0, Black_Stone);
-   Put (0, 1, Black_Stone);
-   Put (2, 0, White_Stone);
-   Put (1, 1, White_Stone);
-   Put (0, 2, White_Stone);
-   Set_To_Move (P, White);
-   Check (Is_Legal (P, To_Point (0, 0)), "suicide: a capturing move is legal");
-   Check (Try (0, 0) = Ok and then Last_Captured = 2
-          and then Libs (0, 0) = 2,
-          "suicide: no-liberty point that captures is played");
-   Check (Try (0, 0) = Occupied, "occupied point refused");
-   Suite ("suicide");
+   Suite ("rules/superko basics");
 
-   --  ko
-   Clear (P);
-   Put (3, 4, Black_Stone);
-   Put (4, 5, Black_Stone);
-   Put (4, 3, Black_Stone);
-   Put (5, 5, White_Stone);
-   Put (5, 3, White_Stone);
-   Put (6, 4, White_Stone);
-   Put (4, 4, White_Stone);
-   Check (Try (5, 4) = Ok and then Last_Captured = 1
-          and then Stone (4, 4) = Empty,
-          "ko: black takes the ko");
-   Check (P.Ko = To_Point (4, 4), "ko: the taken point is barred");
+   --  Robert's v0.3 game: it never ended. Through the v0.4 core every move
+   --  is legal until the first board repeat, which positional superko now
+   --  refuses.
    declare
-      Before : constant Position := P;
+      M       : constant String := Robert_Game.Moves;
+      I       : Natural := M'First;
+      Ply     : Natural := 0;
+      Ans     : Answer := Played;
+      Stopped : Natural := 0;
+      Stop_Mv : String (1 .. 2) := "  ";
    begin
-      Check (Try (4, 4) = Ko_Barred and then P = Before,
-             "ko: immediate retake refused");
+      New_Game (G, 241619634, 9);
+      while I + 4 <= M'Last and then Stopped = 0 loop
+         --  ";B[xy]" or ";W[]"
+         Ply := Ply + 1;
+         if M (I + 3) = ']' then
+            Human_Pass (G, Ans);
+            I := I + 4;
+         else
+            Human_Play (G, To_Point (9, Character'Pos (M (I + 3)) - Character'Pos ('a'),
+                                     8 - (Character'Pos (M (I + 4)) - Character'Pos ('a'))), Ans);
+            Stop_Mv := M (I + 3 .. I + 4);
+            I := I + 6;
+         end if;
+         if Ans /= Played then
+            Stopped := Ply;
+         end if;
+      end loop;
+      Put_Line ("  Robert's v0.3 game: superko refuses ply" & Stopped'Image
+                & " (" & M (I - 6 + 1) & "[" & Stop_Mv & "]), answer "
+                & Answer'Image (Ans));
+      Check (Stopped = 102 and then Ans = Superko,
+             "Robert's v0.3 game: plies 1-101 legal, ply 102 refused by superko");
+      Check (G.Plies = 101, "... the game holds 101 plies");
+      Check (G.Last_Answer = Superko, "... and ce_answer says superko (7)");
    end;
-   Check (Try (Far, Far) = Ok and then P.Ko = No_Point,
-          "ko: a move elsewhere lifts the bar");
-   Check (Try (Far, 0) = Ok, "ko: black answers elsewhere");
-   Check (Try (4, 4) = Ok and then Last_Captured = 1
-          and then Stone (5, 4) = Empty and then P.Ko = To_Point (5, 4),
-          "ko: white retakes, now black is barred");
-   Check (Try (5, 4) = Ko_Barred, "ko: black's immediate retake refused");
-   Pass (P);
-   Check (P.Ko = No_Point, "ko: a pass lifts the bar");
-   Pass (P);
-   Check (Try (5, 4) = Ok and then Stone (4, 4) = Empty,
-          "ko: retake allowed after the passes");
-   Suite ("ko");
+   Suite ("rules/robert-v0.3");
 
-   --  pass
-   Clear (P);
-   Pass (P);
-   Check (P.Passes = 1 and then P.To_Move = White
-          and then P.Last_Move = No_Point, "pass: count and turn");
-   Check (Try (2, 2) = Ok and then P.Passes = 0, "pass: a stone resets the count");
-   Pass (P);
-   Pass (P);
-   Check (P.Passes = 2 and then P.To_Move = Black, "pass: two in a row");
-   Suite ("pass");
+   --  Probe and Analyze agree with Play / Liberties
+   declare
+      Agree, Libs_Ok : Boolean := True;
+   begin
+      for Size of Sizes loop
+         Probe_At (Size, 5, Agree, Libs_Ok);
+      end loop;
+      Check (Agree, "probe: verdict and resulting hash agree with Play (9, 13, 19)");
+      Check (Libs_Ok, "probe: Analyze's liberties and stones agree with the flood fill");
+   end;
+   Suite ("rules/probe");
 
    --  game: clocks, clicks, Auto, replay, end of play
-   New_Game (G, 42);
+   New_Game (G, 42, 9);
    Check (Is_Valid (G) and then not G.Running and then G.Plies = 0
-          and then G.Clock (Black) = 600_000, "game: new game paused, 10:00");
+          and then G.Clock (Black) = 600_000 and then G.Seen_Count = 1,
+          "game: new game paused, 10:00, empty board remembered");
    declare
-      A       : Answer;
+      Ans     : Answer;
       Changed : Boolean;
       Done    : Boolean;
       Fresh   : Boolean;
+      Steps   : Natural;
    begin
       Tick (G, 1000, Changed);
-      Check (not Changed and then G.Clock (Black) = 600_000,
-             "game: paused clocks do not run");
-      Human_Play (G, To_Point (2, 2), A);
-      Check (A = Played and then G.Running and then G.Plies = 1
-             and then G.Moves (1).Mv = To_Point (2, 2),
-             "game: a click while paused plays and starts the clocks");
+      Check (not Changed and then G.Clock (Black) = 600_000, "game: paused clocks do not run");
+      Human (G, 2, 2, Ans);
+      Check (Ans = Played and then G.Running and then G.Plies = 1, "game: a click while paused plays");
       Tick (G, 1500, Changed);
       Check (G.Clock (White) = 598_500 and then G.Clock (Black) = 600_000,
              "game: only the side to move's clock runs");
-      Human_Play (G, To_Point (2, 2), A);
-      Check (A = Occupied and then G.Last_Answer = Occupied, "game: occupied click refused");
-      Human_Pass (G, A);
-      Check (A = Played and then G.Moves (2).Mv = Pass_Move
-             and then G.Moves (2).Ms = 1500,
+      Human (G, 2, 2, Ans);
+      Check (Ans = Occupied, "game: occupied click refused");
+      Human_Pass (G, Ans);
+      Check (Ans = Played and then G.Moves (2).Mv = Pass_Move and then G.Moves (2).Ms = 1500,
              "game: pass recorded with its think time");
-      Human_Play (G, To_Point (3, 3), A);
+      Human (G, 3, 3, Ans);
       Nav (G, 0);
-      Check (G.View_Ply = 0 and then Count (G.View, Black) = 0
-             and then Count (G.Pos, Black) = 2, "game: replay to the start");
-      Human_Play (G, To_Point (4, 4), A);
-      Check (A = Viewing, "game: no clicks while viewing an earlier move");
-      Nav (G, 2);
-      Check (G.View_Ply = 1 and then Cell_At (G.View, To_Point (2, 2)) = Black_Stone
-             and then Cell_At (G.View, To_Point (3, 3)) = Empty,
-             "game: replay forward one move");
+      Check (G.View_Ply = 0 and then Count (G.View, Black) = 0, "game: replay to the start");
+      Human (G, 4, 4, Ans);
+      Check (Ans = Viewing, "game: no clicks while viewing");
       Nav (G, 3);
-      Check (G.View_Ply = 3 and then G.View = G.Pos, "game: replay to the end");
+      Check (G.View = G.Pos, "game: replay to the end");
       Set_Auto (G, White, True);
-      Human_Play (G, To_Point (4, 4), A);
-      Check (A = Auto_Side, "game: no clicks for an Auto side");
-      Check (Resign_Side (G) = 0, "game: the human side may resign");
+      Human (G, 4, 4, Ans);
+      Check (Ans = Auto_Side and then Resign_Side (G) = 0, "game: no clicks for Auto; human may resign");
       Tick (G, 499, Changed);
-      Check (not Changed, "game: Auto waits its think time");
+      Check (not Changed, "game: Auto waits 500 ms");
       Tick (G, 1, Changed);
-      Check (Changed and then G.Plies = 4 and then G.Moves (4).Auto
-             and then G.Moves (4).Choices > 0,
-             "game: Auto moves after 500 ms");
+      Check (Changed and then G.Plies = 4 and then G.Moves (4).Auto, "game: Auto moves after 500 ms");
       Set_Debug (G, True);
       Set_Auto (G, Black, True);
-      Tick (G, 100, Changed);
-      Check (Changed and then G.Plies = 5, "game: Debug Auto moves after 100 ms");
-      Check (Resign_Side (G) = -1, "game: no Resign when both sides are Auto");
-      Tick (G, 600_000, Changed);
-      Check (G.Status = White_Flag and then Winner (G) = 0
-             and then not G.Running and then G.Clock (White) = 0,
-             "game: flag fall loses (White's flag, Black wins)");
+      Tick (G, 1, Changed);
+      Check (Changed and then G.Plies = 5, "game: Debug Auto moves at once");
+      Auto_Steps (G, 10, Steps);
+      Check (Steps = 10 and then G.Plies = 15, "game: Auto_Steps makes 10 moves");
+      Set_Auto (G, Black, False);
+      Auto_Steps (G, 10, Steps);
+      Check (Steps <= 1 and then not G.Auto (G.Pos.To_Move), "game: Auto_Steps stops at a human turn");
+      Set_Auto (G, Black, True);
+      Toggle_Run (G);
+      Auto_Steps (G, 10, Steps);
+      Check (Steps = 0, "game: Auto_Steps does nothing while paused");
+      Toggle_Run (G);
+      for I in 1 .. 30 loop
+         Tick (G, 60_000, Changed);
+         exit when G.Status /= Playing;
+      end loop;
+      Check (G.Status in Black_Flag | White_Flag and then not G.Running, "game: flag fall loses");
       Take_End (G, Fresh);
       Check (Fresh, "game: the end is reported");
       Take_End (G, Fresh);
       Check (not Fresh, "game: ... exactly once");
-      Toggle_Run (G);
-      Check (not G.Running, "game: a finished game does not run");
-
-      New_Game (G, 7);
-      Human_Pass (G, A);
-      Human_Pass (G, A);
-      Check (G.Status = Two_Passes and then Winner (G) = -1
-             and then not G.Running, "game: two passes end play (scoring: item 7)");
-      Human_Pass (G, A);
-      Check (A = Game_Over and then G.Plies = 2, "game: no moves after the end");
-
-      New_Game (G, 7);
-      Human_Play (G, To_Point (1, 1), A);
+      New_Game (G, 7, 9);
+      Human_Pass (G, Ans);
+      Human_Pass (G, Ans);
+      Check (G.Status = Two_Passes and then Winner (G) = -1, "game: two passes end play");
+      Human_Pass (G, Ans);
+      Check (Ans = Game_Over, "game: no moves after the end");
+      New_Game (G, 7, 9);
+      Human (G, 1, 1, Ans);
       Resign (G, Done);
-      Check (Done and then G.Status = White_Resigns and then Winner (G) = 0,
-             "game: resign (both human: side to move)");
+      Check (Done and then G.Status = White_Resigns and then Winner (G) = 0, "game: resign");
    end;
+   Suite ("rules/game");
+
+   --  sizes at run time
+   for Size of Sizes loop
+      declare
+         Ans : Answer;
+      begin
+         New_Game (G, 3, Size);
+         Check (G.Pos.Size = Size and then Last (G.Pos) = Size * Size - 1, Img (Size) & ": new game size");
+         Human_Play (G, To_Point (Size, Size - 1, Size - 1), Ans);
+         Check (Ans = Played and then Cell_At (G.Pos, Size * Size - 1) = Black_Stone,
+                Img (Size) & ": the far corner is playable");
+      end;
+   end loop;
+   Suite ("rules/size");
+
+   --  Auto games: 24 per size, all end by two passes (no cap), no board
+   --  repeats, and at the end neither side had a non-eye legal move.
+   for Size of Sizes loop
+      declare
+         Games    : constant := 24;
+         Two_Pass : Natural := 0;
+         Valid    : Boolean := True;
+         Distinct : Boolean := True;
+         Rule     : Boolean := True;
+         Shortest : Natural := Natural'Last;
+         Longest  : Natural := 0;
+         Total    : Natural := 0;
+      begin
+         for Seed in 1 .. Games loop
+            Run_Auto (G, Seed, Size);
+            if G.Status = Two_Passes then
+               Two_Pass := Two_Pass + 1;
+            end if;
+            Valid := Valid and then Is_Valid (G);
+            Distinct := Distinct and then All_Boards_Distinct (G);
+            Rule := Rule and then No_Moves_Left (G);
+            Shortest := Natural'Min (Shortest, G.Plies);
+            Longest := Natural'Max (Longest, G.Plies);
+            Total := Total + G.Plies;
+         end loop;
+         Put_Line ("  auto " & Img (Size) & "x" & Img (Size) & ":" & Games'Image
+                   & " games, plies min" & Shortest'Image & " avg"
+                   & Natural'Image (Total / Games) & " max" & Longest'Image
+                   & ", two-pass ends" & Two_Pass'Image);
+         Check (Two_Pass = Games, Img (Size) & ": every Auto game ends by two passes (no cap)");
+         Check (Longest < Max_Plies, Img (Size) & ": far below the safety cap");
+         Check (Valid, Img (Size) & ": positions valid");
+         Check (Distinct, Img (Size) & ": no board repeats in any game (superko)");
+         Check (Rule, Img (Size) & ": Auto passed only when every legal move filled its own eye");
+      end;
+   end loop;
+   Run_Auto (G, 1234, 19);
+   Run_Auto (G2, 1234, 19);
+   Check (G.Plies = G2.Plies
+          and then (for all I in 1 .. G.Plies => G.Moves (I).Mv = G2.Moves (I).Mv),
+          "auto: the same seed replays the same 19x19 game");
+   Run_Auto (G2, 1235, 19);
+   Check (G.Plies /= G2.Plies
+          or else (for some I in 1 .. G.Plies => G.Moves (I).Mv /= G2.Moves (I).Mv),
+          "auto: another seed plays another game");
    declare
-      Games    : constant Positive := (if Size <= 9 then 20 else 2);
-      Ended    : Boolean := True;
-      Valid    : Boolean := True;
-      Two_Pass : Natural := 0;
-      Longest  : Natural := 0;
-      Same     : Boolean := True;
-      Mid      : Natural;
-      Saved    : Position;
+      Saved : constant Position := G.Pos;
    begin
-      for Seed in 1 .. Games loop
-         Run_Auto (G, Seed);
-         if G.Status not in Two_Passes | Ply_Limit then
-            Ended := False;
-         end if;
-         if not Is_Valid (G) then
-            Valid := False;
-         end if;
-         if G.Status = Two_Passes then
-            Two_Pass := Two_Pass + 1;
-         end if;
-         Longest := Natural'Max (Longest, G.Plies);
-      end loop;
-      Check (Ended, "auto: every random game ends (two passes or the cap)");
-      Check (Valid, "auto: positions stay valid");
-      Check (Two_Pass * 2 >= Games, "auto: most random games end by two passes");
-      Put_Line ("  auto:" & Games'Image & " games, longest" & Longest'Image
-                & " plies, two-pass ends" & Two_Pass'Image);
-      Run_Auto (G, 1234);
-      Run_Auto (G2, 1234);
-      Same := G.Plies = G2.Plies
-        and then (for all I in 1 .. G.Plies => G.Moves (I).Mv = G2.Moves (I).Mv);
-      Check (Same, "auto: the same seed replays the same game");
-      Run_Auto (G2, 1235);
-      Check (G.Plies /= G2.Plies
-             or else (for some I in 1 .. G.Plies => G.Moves (I).Mv /= G2.Moves (I).Mv),
-             "auto: another seed plays another game");
-      Saved := G.Pos;
-      Mid := G.Plies / 2;
-      Nav_To (G, Mid);
-      Check (G.View_Ply = Mid and then Is_Valid (G.View)
-             and then Count (G.View, Black) + Count (G.View, White)
-                      <= Count (Saved, Black) + Count (Saved, White) + Mid,
-             "auto: replay to the middle");
+      Nav_To (G, G.Plies / 2);
+      Check (G.View_Ply = G.Plies / 2 and then Is_Valid (G.View), "auto: replay to the middle");
       Nav (G, 3);
       Check (G.View = Saved, "auto: replay to the end rebuilds the position");
    end;
-   Suite ("game");
+   Suite ("rules/auto");
 
-   ------------------------------------------------------------------
-   --  Go.API, the integer host ABI
-   ------------------------------------------------------------------
+   --  the integer host ABI
    Go.API.Ce_Init;
-   Check (Go.API.Ce_Version = 3, "ce_version = 3 (0.3)");
-   Check (Go.API.Ce_Board_Size = Board_Size, "ce_board_size");
-   Check (Go.API.Ce_Side_To_Move = 0, "ce_side_to_move: black");
-   Check (Go.API.Ce_Stones (0) = 0 and then Go.API.Ce_Stones (1) = 0,
-          "ce_stones empty");
-   Check (Go.API.Ce_Stones (2) = -1 and then Go.API.Ce_Stones (-1) = -1,
-          "ce_stones rejects other sides");
-   Check (Go.API.Ce_Stone_At (0) = 0 and then Go.API.Ce_Stone_At (Point_Count - 1) = 0,
-          "ce_stone_at empty");
-   Check (Go.API.Ce_Stone_At (-1) = -1 and then Go.API.Ce_Stone_At (Point_Count) = -1,
-          "ce_stone_at rejects points off the board");
-   Check (Go.API.Ce_Star_Count = Star_Count, "ce_star_count");
-   Check (Go.API.Ce_Star_Point (0) = -1
-          and then Go.API.Ce_Star_Point (Star_Count + 1) = -1,
-          "ce_star_point rejects bad indices");
-   if Star_Count > 0 then
-      Check (Go.API.Ce_Star_Point (1) = Star_Point (1), "ce_star_point 1");
-   end if;
-   Check (Go.API.Ce_Komi_X10 = Default_Komi_X10, "ce_komi_x10");
-   Check (Go.API.Ce_Clock (0) = 600_000 and then Go.API.Ce_Clock (1) = 600_000,
-          "ce_clock: 10 minutes each");
-   Check (Go.API.Ce_Clock (2) = -1 and then Go.API.Ce_Clock (-1) = -1,
-          "ce_clock rejects other sides");
-   Check (Go.API.Ce_Last_Move = -1, "ce_last_move: none");
+   Check (Go.API.Ce_Version = 4, "ce_version = 4 (0.4)");
+   Check (Go.API.Ce_Board_Size = 19 and then Go.API.Ce_Komi_X10 = 75
+          and then Go.API.Ce_Star_Count = 9, "ce_init: 19x19, komi 7.5, 9 stars");
+   Check (Go.API.Ce_Set_Size (13) = 1 and then Go.API.Ce_Board_Size = 13
+          and then Go.API.Ce_Komi_X10 = 75 and then Go.API.Ce_Star_Count = 9,
+          "ce_set_size 13");
+   Check (Go.API.Ce_Set_Size (1) = 0 and then Go.API.Ce_Set_Size (20) = 0
+          and then Go.API.Ce_Board_Size = 13, "ce_set_size rejects 1 and 20");
+   Check (Go.API.Ce_Set_Size (9) = 1 and then Go.API.Ce_Komi_X10 = 65
+          and then Go.API.Ce_Star_Count = 5, "ce_set_size 9: komi 6.5, 5 stars");
    Go.API.Ce_New_Game (12345);
-   Check (Go.API.Ce_Seed = 12345 and then Go.API.Ce_Running = 0
-          and then Go.API.Ce_Status = 0, "ce_new_game: seed, paused, playing");
-   --  a capture, replay and two passes through the ABI
+   Check (Go.API.Ce_Board_Size = 9 and then Go.API.Ce_Seed = 12345, "ce_new_game keeps the size");
+   Check (Go.API.Ce_Stone_At (80) = 0 and then Go.API.Ce_Stone_At (81) = -1
+          and then Go.API.Ce_Stone_At (-1) = -1, "ce_stone_at follows the live size");
+   Check (Go.API.Ce_Star_Point (0) = -1 and then Go.API.Ce_Star_Point (6) = -1
+          and then Go.API.Ce_Star_Point (5) = 40, "ce_star_point");
+   Check (Go.API.Ce_Clock (0) = 600_000 and then Go.API.Ce_Clock (2) = -1, "ce_clock");
    declare
-      function Pt (Col, Row : Coord) return Integer is (To_Point (Col, Row));
-      type Int_List is array (Positive range <>) of Integer;
-      Moves : constant Int_List :=
-        [Pt (3, 4), Pt (4, 4), Pt (5, 4), Pt (0, Far), Pt (4, 3), Pt (Far, Far)];
+      H0 : constant Integer := Go.API.Ce_Hash_Lo;
+      H1 : constant Integer := Go.API.Ce_Hash_Hi;
       Ok : Boolean := True;
    begin
-      for M of Moves loop
+      for M of Api_Seq loop
          Ok := Ok and then Go.API.Ce_Play (M) = 1;
       end loop;
-      Check (Ok and then Go.API.Ce_Plies = 6 and then Go.API.Ce_Running = 1,
-             "ce_play: six stones");
-      Check (Go.API.Ce_Liberties (Pt (4, 4)) = 1, "ce_liberties: atari");
-      Check (Go.API.Ce_Play (Pt (4, 5)) = 1 and then Go.API.Ce_Stone_At (Pt (4, 4)) = 0
-             and then Go.API.Ce_Captures (0) = 1
-             and then Go.API.Ce_Ply_Captured (7) = 1,
+      Check (Ok and then Go.API.Ce_Plies = 6, "ce_play: six stones");
+      Check (Go.API.Ce_Liberties (40) = 1 and then Go.API.Ce_Play (41) = 1
+             and then Go.API.Ce_Stone_At (40) = 0 and then Go.API.Ce_Captures (0) = 1,
              "ce_play: capture");
-      Check (Go.API.Ce_Play (Pt (4, 5)) = 0 and then Go.API.Ce_Answer = 1,
-             "ce_play: occupied refused, ce_answer 1");
-      Check (Go.API.Ce_Play (-1) = 0 and then Go.API.Ce_Play (Point_Count) = 0
-             and then Go.API.Ce_Is_Legal (-1) = 0,
-             "ce_play rejects points off the board");
-      Check (Go.API.Ce_Ply_Move (1) = Pt (3, 4) and then Go.API.Ce_Ply_Move (0) = -2
-             and then Go.API.Ce_Ply_Move (8) = -2 and then Go.API.Ce_Ply_Auto (1) = 0,
-             "ce_ply_move");
-      Go.API.Ce_Nav (1);
-      Check (Go.API.Ce_View_Ply = 6 and then Go.API.Ce_Stone_At (Pt (4, 4)) = 2,
-             "ce_nav back shows the stone before the capture");
-      Go.API.Ce_Nav_To (7);
-      Check (Go.API.Ce_View_Ply = 7 and then Go.API.Ce_Last_Move = Pt (4, 5),
-             "ce_nav_to the end");
-      Check (Go.API.Ce_Pass = 1 and then Go.API.Ce_Ply_Move (8) = -1
-             and then Go.API.Ce_Passes = 1, "ce_pass");
-      Check (Go.API.Ce_Pass = 1 and then Go.API.Ce_Status = 1
-             and then Go.API.Ce_Winner = -1 and then Go.API.Ce_Take_End = 1
-             and then Go.API.Ce_Take_End = 0, "two passes end play");
-      Check (Go.API.Ce_Pass = 0 and then Go.API.Ce_Answer = 5, "ce_answer 5: game over");
+      Check (Go.API.Ce_Play (41) = 0 and then Go.API.Ce_Answer = 1, "ce_answer 1: occupied");
+      Check (Go.API.Ce_Play (81) = 0 and then Go.API.Ce_Is_Legal (81) = 0, "points off the 9x9 board refused");
+      Check (Go.API.Ce_Hash_Lo /= H0 or else Go.API.Ce_Hash_Hi /= H1, "ce_hash changes with the board");
+      Go.API.Ce_Nav (0);
+      Check (Go.API.Ce_Hash_Lo = H0 and then Go.API.Ce_Hash_Hi = H1, "ce_hash of the viewed (empty) board");
+      Go.API.Ce_Nav (3);
+      Check (Go.API.Ce_Pass = 1 and then Go.API.Ce_Pass = 1 and then Go.API.Ce_Status = 1
+             and then Go.API.Ce_Take_End = 1 and then Go.API.Ce_Take_End = 0, "two passes end play");
    end;
    Go.API.Ce_New_Game (99);
    Go.API.Ce_Set_Auto (0, 1);
+   Go.API.Ce_Set_Auto (1, 1);
    Go.API.Ce_Set_Debug (1);
-   Check (Go.API.Ce_Auto (0) = 1 and then Go.API.Ce_Auto (1) = 0
-          and then Go.API.Ce_Debug = 1 and then Go.API.Ce_Resign_Side = 1,
-          "ce_set_auto / ce_set_debug / ce_resign_side");
-   Check (Go.API.Ce_Play (0) = 0 and then Go.API.Ce_Answer = 4, "ce_answer 4: Auto's side");
+   Check (Go.API.Ce_Auto_Steps (5) = 0, "ce_auto_steps: nothing while paused");
    Go.API.Ce_Toggle_Run;
-   Check (Go.API.Ce_Tick (100) = 1 and then Go.API.Ce_Plies = 1
-          and then Go.API.Ce_Ply_Auto (1) = 1 and then Go.API.Ce_Ply_Choices (1) = Point_Count
-          and then Go.API.Ce_Clock (0) = 599_900,
-          "ce_tick: Auto plays, clock runs");
-   Check (Go.API.Ce_Tick (-5) = 0 and then Go.API.Ce_Clock (1) = 600_000,
-          "ce_tick clamps negative time");
-   Check (Go.API.Ce_Resign = 1 and then Go.API.Ce_Status = 5
-          and then Go.API.Ce_Winner = 0, "ce_resign: White resigns");
+   Check (Go.API.Ce_Auto_Steps (5) = 5 and then Go.API.Ce_Plies = 5, "ce_auto_steps 5");
+   Check (Go.API.Ce_Auto_Steps (100_000) > 0 and then Go.API.Ce_Status = 1, "ce_auto_steps plays the game out");
    Check (Go.API.Ce_Max_Plies = Max_Plies, "ce_max_plies");
    Go.API.Ce_Init;
-   Check (Go.API.Ce_Seed = 0 and then Go.API.Ce_Plies = 0, "ce_init resets");
+   Check (Go.API.Ce_Seed = 0 and then Go.API.Ce_Board_Size = 19, "ce_init resets to 19x19");
+   Suite ("api");
 
-   New_Line;
+   Ada.Text_IO.New_Line;
    if Failures = 0 then
       Put_Line ("smoke:" & Checks'Image & " ok");
    else

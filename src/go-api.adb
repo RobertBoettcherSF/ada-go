@@ -2,10 +2,21 @@ with Go.Board;  use Go.Board;
 with Go.Types;  use Go.Types;
 with Go.Rules;
 with Go.Game;   use Go.Game;
+with Interfaces; use Interfaces;
 
 package body Go.API is
 
-   G : Game_State;
+   G         : Game_State;
+   Next_Size : Board_Dim := Default_Board_Size;   --  for the next new game
+
+   function On (Pt : Integer) return Boolean is (On_Board (G.Pos.Size, Pt));
+
+   --  The low 32 bits of X as a signed 32-bit integer (the host reads it
+   --  back with >>> 0).
+   function To_I32 (X : Unsigned_64) return Integer is
+     (if X >= 2**31 then Integer (Long_Long_Integer (X) - 2**32)
+      else Integer (X))
+     with Pre => X < 2**32;
 
    function B (X : Boolean) return Integer is (if X then 1 else 0);
 
@@ -14,32 +25,44 @@ package body Go.API is
 
    procedure Ce_Init is
    begin
-      New_Game (G, 0);
+      Next_Size := Default_Board_Size;
+      New_Game (G, 0, Next_Size);
    end Ce_Init;
 
    procedure Ce_New_Game (Seed : Integer) is
    begin
-      New_Game (G, Natural'Max (Seed, 0));
+      New_Game (G, Natural'Max (Seed, 0), Next_Size);
    end Ce_New_Game;
+
+   function Ce_Set_Size (Size : Integer) return Integer is
+   begin
+      if Size not in Board_Dim then
+         return 0;
+      end if;
+      Next_Size := Size;
+      New_Game (G, G.Seed, Next_Size);
+      return 1;
+   end Ce_Set_Size;
 
    function Ce_Seed return Integer is (G.Seed);
 
-   function Ce_Board_Size return Integer is (Board_Size);
+   function Ce_Board_Size return Integer is (G.Pos.Size);
 
    function Ce_Stone_At (Pt : Integer) return Integer is
-     (if Pt in Point then Cell'Pos (Cell_At (G.View, Pt)) else -1);
+     (if On (Pt) then Cell'Pos (Cell_At (G.View, Pt)) else -1);
 
    function Ce_Side_To_Move return Integer is (Color'Pos (G.Pos.To_Move));
 
    function Ce_Stones (Side : Integer) return Integer is
      (if Side in 0 .. 1 then Count (G.View, Color'Val (Side)) else -1);
 
-   function Ce_Star_Count return Integer is (Star_Count);
+   function Ce_Star_Count return Integer is (Star_Count (G.Pos.Size));
 
    function Ce_Star_Point (I : Integer) return Integer is
-     (if I in 1 .. Star_Count then Star_Point (I) else -1);
+     (if I in 1 .. Star_Count (G.Pos.Size) then Star_Point (G.Pos.Size, I)
+      else -1);
 
-   function Ce_Komi_X10 return Integer is (Default_Komi_X10);
+   function Ce_Komi_X10 return Integer is (Default_Komi_X10 (G.Pos.Size));
 
    function Ce_Clock (Side : Integer) return Integer is
      (if Side in 0 .. 1 then G.Clock (Color'Val (Side)) else -1);
@@ -49,7 +72,7 @@ package body Go.API is
    function Ce_Play (Pt : Integer) return Integer is
       A : Answer;
    begin
-      if Pt not in Point then
+      if not On (Pt) then
          return 0;
       end if;
       Human_Play (G, Pt, A);
@@ -66,10 +89,10 @@ package body Go.API is
    function Ce_Answer return Integer is (Answer'Pos (G.Last_Answer));
 
    function Ce_Is_Legal (Pt : Integer) return Integer is
-     (if Pt in Point then B (Go.Rules.Is_Legal (G.Pos, Pt)) else 0);
+     (if On (Pt) then B (Check_Move (G, Pt) = Played) else 0);
 
    function Ce_Liberties (Pt : Integer) return Integer is
-     (if Pt in Point then Go.Rules.Liberties (G.View, Pt) else -1);
+     (if On (Pt) then Go.Rules.Liberties (G.View, Pt) else -1);
 
    function Ce_Ko_Point return Integer is (G.Pos.Ko);
 
@@ -108,6 +131,19 @@ package body Go.API is
       Tick (G, Integer'Min (Integer'Max (Dt, 0), 60_000), Changed);
       return B (Changed);
    end Ce_Tick;
+
+   function Ce_Auto_Steps (Max : Integer) return Integer is
+      Done : Natural;
+   begin
+      Auto_Steps (G, Integer'Min (Integer'Max (Max, 0), 10_000), Done);
+      return Done;
+   end Ce_Auto_Steps;
+
+   function Ce_Hash_Hi return Integer is
+     (To_I32 (Shift_Right (G.View.Hash, 32)));
+
+   function Ce_Hash_Lo return Integer is
+     (To_I32 (G.View.Hash and 16#FFFF_FFFF#));
 
    function Ce_Status return Integer is (Status_Code'Pos (G.Status));
 

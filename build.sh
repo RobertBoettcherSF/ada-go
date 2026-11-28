@@ -41,14 +41,15 @@ for F in ../../src/go.ads ../../src/go-types.ads ../../src/go-board.adb \
 done
 # memcpy / memmove / memset / memcmp from the AdaWebPack runtime
 ar x "$RTS/adalib/libgnat.a" s-memcop.o s-memmov.o s-memset.o s-memcom.o
-EXPORTS="ce_version ce_init ce_new_game ce_seed ce_board_size ce_stone_at \
+EXPORTS="ce_version ce_init ce_new_game ce_seed ce_set_size ce_board_size ce_stone_at \
 ce_side_to_move ce_stones ce_star_count ce_star_point ce_komi_x10 \
 ce_clock ce_last_move ce_play ce_pass ce_answer ce_is_legal \
 ce_liberties ce_ko_point ce_passes ce_captures ce_set_auto ce_auto \
 ce_set_debug ce_debug ce_toggle_run ce_running ce_tick ce_status \
 ce_winner ce_take_end ce_resign_side ce_resign ce_plies ce_max_plies \
 ce_view_ply ce_nav ce_nav_to ce_ply_move ce_ply_auto ce_ply_ms \
-ce_ply_choices ce_ply_captured"
+ce_ply_choices ce_ply_captured \
+ce_auto_steps ce_hash_hi ce_hash_lo"
 set --
 for E in $EXPORTS; do set -- "$@" "--export=$E"; done
 "$LD" --no-entry --allow-undefined --strip-all "$@" \
