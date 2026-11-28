@@ -1,4 +1,5 @@
 with Go.Rules; use Go.Rules;
+with Go.Score;
 
 package body Go.Game is
 
@@ -59,8 +60,35 @@ package body Go.Game is
       end loop;
       G.Seen_Zero := False;
       G.Seen_Count := 0;
+      G.Komi_X10 := Default_Komi_X10 (Size);
+      G.Score := 0;
+      G.External := False;
+      G.Playouts := Default_Playouts;
       Remember (G, G.Pos.Hash);
    end New_Game;
+
+   procedure Set_External (G : in out Game_State; On : Boolean) is
+   begin
+      G.External := On;
+   end Set_External;
+
+   procedure Set_Playouts (G : in out Game_State; N : Positive) is
+   begin
+      G.Playouts := Positive'Min (N, Max_Playouts);
+   end Set_Playouts;
+
+   function Think_Budget_Ms (G : Game_State) return Natural is
+      Left : constant Natural := G.Clock (G.Pos.To_Move);
+      B    : Natural := Left / 20;
+   begin
+      if G.Debug then
+         return 0;
+      end if;
+      if Left < Reserve_Ms + B then
+         B := (if Left > Reserve_Ms then Left - Reserve_Ms else 0);
+      end if;
+      return Natural'Max (B, Natural'Min (50, Left / 4));
+   end Think_Budget_Ms;
 
    procedure Set_Auto (G : in out Game_State; C : Color; On : Boolean) is
    begin
@@ -89,12 +117,15 @@ package body Go.Game is
                           Mv       : Move;
                           Auto     : Boolean;
                           Choices  : Natural;
-                          Captured : Natural) is
+                          Captured : Natural;
+                          Visits   : Natural := 0;
+                          Win      : Integer := -1) is
       Follow : constant Boolean := G.View_Ply = G.Plies;
    begin
       G.Plies := G.Plies + 1;
       G.Moves (G.Plies) := (Mv => Mv, Auto => Auto, Ms => G.Since,
-                            Choices => Choices, Captured => Captured);
+                            Choices => Choices, Captured => Captured,
+                            Visits => Visits, Win => Win);
       G.Since := 0;
       if Mv /= Pass_Move then
          Remember (G, G.Pos.Hash);
@@ -104,6 +135,7 @@ package body Go.Game is
          G.View_Ply := G.Plies;
       end if;
       if G.Pos.Passes >= 2 then
+         G.Score := Go.Score.Score_X10 (G.Pos, G.Komi_X10);
          Finish (G, Two_Passes);
       elsif G.Plies = Max_Plies then
          Finish (G, Ply_Limit);
@@ -244,7 +276,7 @@ package body Go.Game is
       G.Clock (C) := G.Clock (C) - Dt;
       G.Since := (if G.Since > Default_Time_Ms then G.Since
                   else G.Since + Dt);
-      if G.Auto (C)
+      if G.Auto (C) and then not G.External
         and then G.Since >= (if G.Debug then Debug_Delay_Ms
                              else Auto_Delay_Ms)
       then
@@ -302,7 +334,36 @@ package body Go.Game is
      (case G.Status is
          when Black_Flag | Black_Resigns => Color'Pos (White),
          when White_Flag | White_Resigns => Color'Pos (Black),
-         when Playing | Two_Passes | Ply_Limit => -1);
+         when Two_Passes =>
+           (if G.Score > 0 then Color'Pos (Black)
+            elsif G.Score < 0 then Color'Pos (White) else -1),
+         when Playing | Ply_Limit => -1);
+
+   procedure Engine_Play (G       : in out Game_State;
+                          Mv      : Integer;
+                          Visits  : Natural;
+                          Win     : Integer;
+                          Choices : Natural;
+                          Accepted : out Boolean)
+   is
+      V        : Verdict;
+      Captured : Natural;
+   begin
+      Accepted := False;
+      if not Think_Pending (G) then
+         return;
+      end if;
+      if Mv = Pass_Move then
+         Pass (G.Pos);
+         Record_Move (G, Pass_Move, True, Choices, 0, Visits, Win);
+         Accepted := True;
+      elsif Mv in 0 .. Last (G.Pos) and then Check_Move (G, Mv) = Played then
+         Play (G.Pos, Mv, V, Captured);
+         pragma Assert (V = Ok);
+         Record_Move (G, Mv, True, Choices, Captured, Visits, Win);
+         Accepted := True;
+      end if;
+   end Engine_Play;
 
    procedure Take_End (G : in out Game_State; Fresh : out Boolean) is
    begin

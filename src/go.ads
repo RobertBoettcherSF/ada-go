@@ -3,5 +3,5 @@ package Go is
    pragma Pure;
 
    Version_Major : constant := 0;
-   Version_Minor : constant := 4;
+   Version_Minor : constant := 5;
 end Go;

@@ -1,6 +1,7 @@
 --  Native smoke test: every unit, contracts on, plus the named rules suite
 --  (liberties, capture, suicide, ko, superko, pass, probe, game, size,
---  auto, Robert's v0.3 game). Since v0.4 the board size is chosen at run
+--  auto, Robert's v0.3 game; since v0.5 also scoring, Robert's v0.4 game
+--  scored, the MCTS search and MCTS against random). Since v0.4 the board size is chosen at run
 --  time, so the geometry and rules sections run at 9, 13 and 19.
 with Ada.Text_IO;
 with Ada.Command_Line;
@@ -11,7 +12,11 @@ with Go.Board;         use Go.Board;
 with Go.Rules;         use Go.Rules;
 with Go.Game;          use Go.Game;
 with Go.API;
+with Go.Score;
+with Go.Search;
 with Robert_Game;
+with Robert_Game_V4;
+with Ada.Calendar;     use Ada.Calendar;
 
 procedure Smoke is
    procedure Put_Line (S : String) renames Ada.Text_IO.Put_Line;
@@ -57,6 +62,9 @@ procedure Smoke is
    G      : Game_State renames G_Ref.all;
    G2_Ref : constant Game_Access := new Game_State;
    G2     : Game_State renames G2_Ref.all;
+   type Tree_Access is access Go.Search.Tree;
+   Tr_Ref : constant Tree_Access := new Go.Search.Tree;
+   Tr     : Go.Search.Tree renames Tr_Ref.all;
    type Analysis_Access is access Analysis;
    A_Ref : constant Analysis_Access := new Analysis;
    A     : Analysis renames A_Ref.all;
@@ -71,6 +79,8 @@ procedure Smoke is
    Api_Seq : constant Int_List := [31, 40, 49, 8, 39, 80];
 
    Sz            : Board_Dim := 9;   --  size of the rules section running
+   Ans_V         : Answer;
+   Robert_V4_Score : constant Integer := 1155;   --  B+115.5 (B 242, W 119)
    Last_Captured : Natural := 0;
 
    function Pt (Col, Row : Coord) return Point is (To_Point (Sz, Col, Row));
@@ -384,6 +394,39 @@ procedure Smoke is
       return True;
    end No_Moves_Left;
 
+   --  Replays SGF moves (";B[xy]" / ";W[]") into X by human moves on a
+   --  Size board; Stopped = the first refused ply (0 if none).
+   procedure Replay_Sgf (X : in out Game_State; M : String; Size : Board_Dim;
+                         Stopped : out Natural; Ans : out Answer) is
+      I   : Natural := M'First;
+      Ply : Natural := 0;
+   begin
+      Stopped := 0;
+      Ans := Played;
+      while I + 3 <= M'Last and then Stopped = 0 loop
+         Ply := Ply + 1;
+         if M (I + 3) = ']' then
+            Human_Pass (X, Ans);
+            I := I + 4;
+         else
+            Human_Play (X, To_Point (Size, Character'Pos (M (I + 3)) - Character'Pos ('a'),
+                                     Size - 1 - (Character'Pos (M (I + 4)) - Character'Pos ('a'))), Ans);
+            I := I + 6;
+         end if;
+         if Ans /= Played then
+            Stopped := Ply;
+         end if;
+      end loop;
+   end Replay_Sgf;
+
+   function Ms_Since (T0 : Time) return Natural is
+     (Natural (Float (Clock - T0) * 1000.0));
+
+   function Result_Text (Score : Integer) return String is
+     (if Score = 0 then "0 (jigo)"
+      elsif Score > 0 then "B+" & Img (Score / 10) & "." & Img (Score mod 10)
+      else "W+" & Img ((-Score) / 10) & "." & Img ((-Score) mod 10));
+
    --  No board occurs twice in the game (replayed on the side).
    function All_Boards_Distinct (X : Game_State) return Boolean is
       type Hash_List is array (0 .. Max_Plies) of Unsigned_64;
@@ -414,7 +457,7 @@ procedure Smoke is
 
 begin
    Put_Line ("Go smoke (runtime board size: 9, 13, 19)");
-   Check (Major = 0 and then Minor = 4, "version 0.4");
+   Check (Major = 0 and then Minor = 5, "version 0.5");
    Check (Opponent (Black) = White and then Stone_Of (White) = White_Stone, "Opponent / Stone_Of");
    Check (Max_Points = Identity (361) and then Default_Board_Size = Identity (19),
           "storage for 19x19, default size 19");
@@ -601,7 +644,7 @@ begin
       New_Game (G, 7, 9);
       Human_Pass (G, Ans);
       Human_Pass (G, Ans);
-      Check (G.Status = Two_Passes and then Winner (G) = -1, "game: two passes end play");
+      Check (G.Status = Two_Passes and then Winner (G) = (if G.Score > 0 then 0 elsif G.Score < 0 then 1 else -1), "game: two passes end play, scored");
       Human_Pass (G, Ans);
       Check (Ans = Game_Over, "game: no moves after the end");
       New_Game (G, 7, 9);
@@ -682,7 +725,7 @@ begin
 
    --  the integer host ABI
    Go.API.Ce_Init;
-   Check (Go.API.Ce_Version = 4, "ce_version = 4 (0.4)");
+   Check (Go.API.Ce_Version = 5, "ce_version = 5 (0.5)");
    Check (Go.API.Ce_Board_Size = 19 and then Go.API.Ce_Komi_X10 = 75
           and then Go.API.Ce_Star_Count = 9, "ce_init: 19x19, komi 7.5, 9 stars");
    Check (Go.API.Ce_Set_Size (13) = 1 and then Go.API.Ce_Board_Size = 13
@@ -733,6 +776,298 @@ begin
    Check (Go.API.Ce_Seed = 0 and then Go.API.Ce_Board_Size = 19, "ce_init resets to 19x19");
    Suite ("api");
 
+
+   --  ------------------------------------------------------------------
+   --  v0.5: area scoring (item 7)
+   --  ------------------------------------------------------------------
+   Sz := 9;
+   declare
+      Ar : Go.Score.Area_Pair;
+      FB : Go.Search.Fast_Board;
+   begin
+      Clear (P, 9);
+      Ar := Go.Score.Area (P);
+      Check (Ar (Black) = 0 and then Ar (White) = 0
+             and then Go.Score.Score_X10 (P, 65) = -65,
+             "score: empty 9x9 is W+6.5 (komi only)");
+      --  Even control: Black wall on C, White wall on G, E column dame.
+      for R in 0 .. 8 loop
+         Put (3, R, Black_Stone);
+         Put (5, R, White_Stone);
+      end loop;
+      Ar := Go.Score.Area (P);
+      Check (Ar (Black) = 36 and then Ar (White) = 36, "score: even split 36-36, the middle column is dame");
+      Check (Go.Score.Score_X10 (P, 0) = 0 and then Go.Score.Score_X10 (P, 65) = -65
+             and then Go.Score.Score_X10 (P, 75) = -75,
+             "score: even board: komi 0 is jigo, 6.5 / 7.5 go to White");
+      for R in 0 .. 8 loop
+         Put (4, R, Black_Stone);
+      end loop;
+      Check (Go.Score.Score_X10 (P, 65) = 25, "score: Black 45 - White 36 - 6.5 = B+2.5");
+      --  Seki: inner White B1-B2 and inner Black D1-D2 share C1 and C2 (no
+      --  eyes); outer Black A1-A3, B3, outer White E1-E3, D3.
+      Clear (P, 9);
+      Put (1, 0, White_Stone); Put (1, 1, White_Stone);
+      Put (3, 0, Black_Stone); Put (3, 1, Black_Stone);
+      Put (0, 0, Black_Stone); Put (0, 1, Black_Stone); Put (0, 2, Black_Stone); Put (1, 2, Black_Stone);
+      Put (4, 0, White_Stone); Put (4, 1, White_Stone); Put (4, 2, White_Stone); Put (3, 2, White_Stone);
+      Check (Liberties (P, Pt (1, 0)) = 2 and then Liberties (P, Pt (3, 0)) = 2,
+             "seki: both inner groups have the two shared liberties only");
+      Ar := Go.Score.Area (P);
+      Check (Ar (Black) = 6 and then Ar (White) = 6, "seki: the shared liberties count for nobody (6-6)");
+      Check (Go.Score.Score_X10 (P, 0) = 0, "seki: komi 0 gives jigo");
+      Go.Search.Load (FB, P);
+      Check (Go.Search.Fast_Score (FB, 0) = 0, "seki: the playout score agrees");
+      --  A played-out game: two passes give a real result.
+      New_Game (G, 5, 9);
+      Human (G, 4, 4, Ans_V);
+      Human_Pass (G, Ans_V);
+      Human_Pass (G, Ans_V);
+      Check (G.Status = Two_Passes and then G.Score = 745 and then Winner (G) = 0,
+             "score: one black stone, two passes: B+74.5, Black wins");
+      Put_Line ("  two passes after one stone: " & Result_Text (G.Score));
+   end;
+   Suite ("rules/score");
+
+   --  Robert's v0.4 game: 542 plies, two passes, "?" in v0.4. Scored now.
+   declare
+      Stopped : Natural;
+      Ans     : Answer;
+      Ar      : Go.Score.Area_Pair;
+   begin
+      New_Game (G, 1903820231, 19);
+      Replay_Sgf (G, Robert_Game_V4.Moves, 19, Stopped, Ans);
+      Ar := Go.Score.Area (G.Pos);
+      Put_Line ("  Robert's v0.4 game: " & Img (G.Plies) & " plies, area B" & Img (Ar (Black))
+                & " W" & Img (Ar (White)) & ", komi 7.5: " & Result_Text (G.Score));
+      Check (Stopped = 0 and then G.Plies = 542 and then G.Status = Two_Passes,
+             "Robert's v0.4 game: all 542 plies replay, two passes");
+      Check (Winner (G) /= -1 and then G.Score = (Ar (Black) - Ar (White)) * 10 - 75,
+             "Robert's v0.4 game: scored (area + komi 7.5), a winner");
+      Check (G.Score = Robert_V4_Score, "Robert's v0.4 game: " & Result_Text (Robert_V4_Score));
+   end;
+   Suite ("rules/robert-v0.4");
+
+   --  ------------------------------------------------------------------
+   --  v0.5: MCTS / UCT (item 8)
+   --  ------------------------------------------------------------------
+   declare
+      Sum, Prev_V : Natural;
+      Sorted      : Boolean := True;
+      Best1       : Integer;
+      Ok          : Boolean;
+      Changed     : Boolean;
+      Ans         : Answer;
+      Stopped     : Natural;
+      F4          : constant Point := To_Point (9, 5, 3);
+      Has_F4      : Boolean := False;
+      FB          : Go.Search.Fast_Board;
+      T0          : Time;
+      Total_Plies : Natural := 0;
+   begin
+      New_Game (G, 11, 9);
+      Go.Search.Begin_Search (Tr, G, 1);
+      Check (Go.Search.Root_Children (Tr) = 81 and then not Tr.Pass_Now, "search: 81 root moves on an empty 9x9");
+      Go.Search.Run (Tr, 400);
+      Sum := 0;
+      for C in 2 .. 82 loop
+         Sum := Sum + Tr.Nodes (C).Visits;
+      end loop;
+      Check (Tr.Playouts = 400 and then Tr.Nodes (1).Visits = 400 and then Sum = 400,
+             "search: 400 playouts, root and children visits add up");
+      Best1 := Go.Search.Best_Move (Tr);
+      Check (Best1 in 0 .. 80 and then Go.Search.Best_Win (Tr) in 0 .. 1000
+             and then Go.Search.Nodes_Used (Tr) > 82,
+             "search: a best move, a win rate in 0.1 %, the tree grew");
+      Check (Go.Search.Cand_Count (Tr) = 5, "search: five candidates");
+      Prev_V := Natural'Last;
+      for I in 1 .. 5 loop
+         Sorted := Sorted and then Tr.Nodes (Go.Search.Cand_Node (Tr, I)).Visits <= Prev_V;
+         Prev_V := Tr.Nodes (Go.Search.Cand_Node (Tr, I)).Visits;
+      end loop;
+      Check (Sorted and then Tr.Nodes (Go.Search.Cand_Node (Tr, 1)).Mv = Best1,
+             "search: candidates by visits, the first is the move");
+      Go.Search.Begin_Search (Tr, G, 1);
+      Go.Search.Run (Tr, 400);
+      Check (Go.Search.Best_Move (Tr) = Best1, "search: same seed, same move");
+      --  Superko at the root: Robert's v0.3 game at ply 101, where F4
+      --  would repeat a board.
+      New_Game (G, 241619634, 9);
+      Replay_Sgf (G, Robert_Game.Moves, 9, Stopped, Ans);
+      Check (Stopped = 102 and then Check_Move (G, F4) = Superko, "search: the v0.3 position at ply 101 (F4 is superko)");
+      Go.Search.Begin_Search (Tr, G, 3);
+      for C in 2 .. 1 + Go.Search.Root_Children (Tr) loop
+         Has_F4 := Has_F4 or else Tr.Nodes (C).Mv = F4;
+      end loop;
+      Go.Search.Run (Tr, 200);
+      Check (not Has_F4 and then Go.Search.Best_Move (Tr) /= F4, "search: the superko point is no root move");
+      --  Root rule: after B E5 and a white pass, Black's board wins as it
+      --  stands, so the search passes (ending the game).
+      New_Game (G, 5, 9);
+      Human (G, 4, 4, Ans_V);
+      Human_Pass (G, Ans_V);
+      Go.Search.Begin_Search (Tr, G, 1);
+      Check (Tr.Pass_Now and then Go.Search.Best_Move (Tr) = Pass_Move
+             and then Go.Search.Root_Children (Tr) = 0,
+             "search: answers a pass with a pass when the board already wins");
+      New_Game (G, 5, 9);
+      Human (G, 4, 4, Ans_V);
+      Go.Search.Begin_Search (Tr, G, 1);
+      Check (not Tr.Pass_Now and then Go.Search.Root_Children (Tr) = 80, "search: no pass without the opponent's pass");
+      --  Terminal scoring in the tree: a 3x3 board is searched to its end.
+      New_Game (G, 5, 3);
+      Go.Search.Begin_Search (Tr, G, 9);
+      Go.Search.Run (Tr, 3000);
+      Check (Tr.Playouts = 3000 and then Go.Search.Best_Win (Tr) in 0 .. 1000
+             and then Go.Search.Best_Move (Tr) = To_Point (3, 1, 1),
+             "search: 3x3, 3000 playouts, plays the centre");
+      --  Playouts end (two passes or the cap) at every size.
+      Ok := True;
+      for S of Sizes loop
+         Clear (P, S);
+         Go.Search.Load (FB, P);
+         Go.Search.Reset (Tr.S, S);
+         Go.Search.Playout (Tr.S, FB);
+         Ok := Ok and then FB.Passes >= 2;
+      end loop;
+      Check (Ok, "search: playouts from empty 9x9, 13x13, 19x19 end by two passes");
+      --  Playout speed (native, contracts on)
+      for S of Sizes loop
+         Clear (P, S);
+         Go.Search.Reset (Tr.S, 7);
+         T0 := Clock;
+         for K in 1 .. 200 loop
+            Go.Search.Load (FB, P);
+            Go.Search.Playout (Tr.S, FB);
+         end loop;
+         Put_Line ("  playouts" & S'Image & "x" & Img (S) & ": 200 in" & Ms_Since (T0)'Image & " ms");
+      end loop;
+      --  The external engine in Go.Game.
+      New_Game (G, 21, 9);
+      Set_Auto (G, Black, True);
+      Set_Auto (G, White, True);
+      Set_External (G, True);
+      Check (not Think_Pending (G), "engine: nothing to think while paused");
+      Toggle_Run (G);
+      Check (Think_Pending (G) and then Think_Playouts (G) = Default_Playouts, "engine: thinks for the Auto side to move");
+      Tick (G, 2000, Changed);
+      Check (G.Plies = 0 and then G.Clock (Black) = Default_Time_Ms - 2000,
+             "engine: Tick runs the clock and does not move for it");
+      Check (Think_Budget_Ms (G) = 29_900, "engine: budget 5 % of the clock (29.9 s of 598 s)");
+      Go.Search.Begin_Search (Tr, G, 4);
+      Go.Search.Run (Tr, 100);
+      Engine_Play (G, Go.Search.Best_Move (Tr), Tr.Playouts, Go.Search.Best_Win (Tr),
+                   Go.Search.Root_Children (Tr), Ok);
+      Check (Ok and then G.Plies = 1 and then G.Moves (1).Visits = 100 and then G.Moves (1).Auto
+             and then G.Moves (1).Choices = 81 and then G.Moves (1).Ms = 2000
+             and then G.Moves (1).Win = Go.Search.Best_Win (Tr),
+             "engine: Engine_Play records the move, playouts, win rate, think ms");
+      Engine_Play (G, G.Moves (1).Mv, 1, 500, 1, Ok);
+      Check (not Ok and then G.Plies = 1, "engine: an occupied point is refused");
+      Engine_Play (G, Pass_Move, 1, 500, 1, Ok);
+      Check (Ok and then G.Plies = 2 and then G.Moves (2).Mv = Pass_Move, "engine: a pass is accepted");
+      Set_Auto (G, Black, False);
+      Engine_Play (G, 0, 1, 500, 1, Ok);
+      Check (not Ok, "engine: no engine move for a human side");
+      G.Clock (Black) := 12_000;
+      Check (Think_Budget_Ms (G) = 600, "engine: 12 s left: 600 ms");
+      G.Clock (Black) := 10_300;
+      Check (Think_Budget_Ms (G) = 300, "engine: 10.3 s left: only down to the 10 s reserve");
+      G.Clock (Black) := 8_000;
+      Check (Think_Budget_Ms (G) = 50, "engine: inside the reserve: 50 ms floor");
+      Set_Debug (G, True);
+      Check (Think_Budget_Ms (G) = 0 and then Think_Playouts (G) = Debug_Playouts,
+             "engine: Debug: no time limit, playouts capped at" & Debug_Playouts'Image);
+      Set_Playouts (G, 5);
+      Check (Think_Playouts (G) = 5, "engine: Debug never raises a smaller setting");
+      Set_Debug (G, False);
+      Check (Think_Playouts (G) = 5 and then G.Playouts = 5, "engine: the playouts setting");
+
+      --  MCTS against random: 20 seeded 9x9 games, alternating colours.
+      declare
+         Games    : constant := 20;
+         Playouts : constant := 300;
+         Wins     : Natural := 0;
+         Done     : Natural;
+         Mcts     : Color;
+         Score_Sum : Integer := 0;
+      begin
+         T0 := Clock;
+         for N in 1 .. Games loop
+            Mcts := (if N mod 2 = 1 then Black else White);
+            New_Game (G, 1000 + N, 9);
+            Set_Auto (G, Black, True);
+            Set_Auto (G, White, True);
+            Set_External (G, True);
+            Set_Debug (G, True);
+            Toggle_Run (G);
+            while G.Status = Playing loop
+               if G.Pos.To_Move = Mcts then
+                  Go.Search.Begin_Search (Tr, G, 7919 * N + G.Plies);
+                  Go.Search.Run (Tr, Playouts);
+                  Engine_Play (G, Go.Search.Best_Move (Tr), Tr.Playouts,
+                               Go.Search.Best_Win (Tr), Go.Search.Root_Children (Tr), Ok);
+                  exit when not Ok;
+               else
+                  Auto_Steps (G, 1, Done);
+                  exit when Done = 0;
+               end if;
+            end loop;
+            Total_Plies := Total_Plies + G.Plies;
+            if Winner (G) = Color'Pos (Mcts) then
+               Wins := Wins + 1;
+            end if;
+            Score_Sum := Score_Sum + (if Mcts = Black then G.Score else -G.Score);
+            Check (G.Status = Two_Passes, "mcts vs random: game" & N'Image & " ends by two passes");
+         end loop;
+         Put_Line ("  mcts (" & Img (Playouts) & " playouts) vs random, 9x9:" & Wins'Image & " of"
+                   & Natural'Image (Games) & " won, MCTS ahead by " & Img (Score_Sum / Games / 10) & "." & Img (abs (Score_Sum / Games) mod 10)
+                   & " points on average, avg" & Natural'Image (Total_Plies / Games) & " plies,"
+                   & Ms_Since (T0)'Image & " ms");
+         Check (Wins >= 18, "mcts vs random: MCTS wins at least 18 of 20");
+      end;
+   end;
+   Suite ("search");
+
+   --  v0.5 API
+   declare
+      Ch, R, Best, Win : Integer;
+   begin
+      Go.API.Ce_Init;
+      Check (Go.API.Ce_Set_Size (9) = 1 and then Go.API.Ce_Komi_X10 = 65, "ce: 9x9, komi 6.5");
+      Go.API.Ce_New_Game (77);
+      Go.API.Ce_Set_Auto (0, 1);
+      Go.API.Ce_Set_Auto (1, 1);
+      Go.API.Ce_Set_External (1);
+      Go.API.Ce_Set_Playouts (50);
+      Check (Go.API.Ce_Think_Pending = 0, "ce_think_pending 0 while paused");
+      Go.API.Ce_Toggle_Run;
+      Check (Go.API.Ce_Think_Pending = 1 and then Go.API.Ce_Think_Playouts = 50
+             and then Go.API.Ce_Playouts = 50 and then Go.API.Ce_Think_Budget_Ms = 30_000,
+             "ce_think_pending / playouts / budget");
+      Check (Go.API.Ce_Tick (500) = 0 and then Go.API.Ce_Plies = 0, "ce_tick: no random move with the external engine");
+      Ch := Go.API.Ce_Search_Begin (5);
+      R := Go.API.Ce_Search_Run (50);
+      Best := Go.API.Ce_Search_Best;
+      Win := Go.API.Ce_Search_Win;
+      Check (Ch = 81 and then R = 50 and then Go.API.Ce_Search_Cands = 5
+             and then Go.API.Ce_Search_Cand_Move (1) = Best
+             and then Go.API.Ce_Search_Cand_Visits (1) >= Go.API.Ce_Search_Cand_Visits (2)
+             and then Go.API.Ce_Search_Cand_Win (1) = Win
+             and then Go.API.Ce_Search_Cand_Move (6) = -2
+             and then Win in 0 .. 1000 and then Go.API.Ce_Search_Nodes > 81,
+             "ce_search_begin / run / best / win / cands");
+      Check (Go.API.Ce_Engine_Play (Best, R, Win, Ch) = 1 and then Go.API.Ce_Plies = 1
+             and then Go.API.Ce_Ply_Visits (1) = 50 and then Go.API.Ce_Ply_Win (1) = Win
+             and then Go.API.Ce_Ply_Visits (2) = -1 and then Go.API.Ce_Ply_Choices (1) = 81,
+             "ce_engine_play and ce_ply_visits / win");
+      Check (Go.API.Ce_Engine_Play (-5, 0, 0, 0) = 0, "ce_engine_play refuses a bad point");
+      Check (Go.API.Ce_Area (0) = 81 and then Go.API.Ce_Area (1) = 0 and then Go.API.Ce_Area (2) = -1
+             and then Go.API.Ce_Score_X10 = 745,
+             "ce_area / ce_score_x10 (one black stone: B+74.5 as it stands)");
+      Go.API.Ce_Init;
+   end;
+   Suite ("api v0.5");
    Ada.Text_IO.New_Line;
    if Failures = 0 then
       Put_Line ("smoke:" & Checks'Image & " ok");

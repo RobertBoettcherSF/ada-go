@@ -193,4 +193,84 @@ package Go.API is
    function Ce_Ply_Captured (Ply : Integer) return Integer
      with Export, Convention => C, External_Name => "ce_ply_captured";
 
+   procedure Ce_Set_External (On : Integer)
+     with Export, Convention => C, External_Name => "ce_set_external";
+   --  1: an Auto side to move waits for the host's search (Web Worker).
+
+   procedure Ce_Set_Playouts (N : Integer)
+     with Export, Convention => C, External_Name => "ce_set_playouts";
+   --  Playouts per move (1 .. 1 000 000; the page's Think setting).
+
+   function Ce_Ply_Visits (Ply : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_ply_visits";
+   --  Search playouts behind Ply (0 for random Auto or human, -1 out of range).
+
+   function Ce_Ply_Win (Ply : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_ply_win";
+   --  Search win rate of Ply for its mover in 0.1 % (-1 none).
+
+   function Ce_Score_X10 return Integer
+     with Export, Convention => C, External_Name => "ce_score_x10";
+   --  Area score * 10 - komi of the live board: the final score after two
+   --  passes, else the board as it stands. > 0 Black ahead.
+
+   function Ce_Area (Side : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_area";
+   --  Area (stones + own empty regions) of Side on the viewed board.
+
+   function Ce_Think_Pending return Integer
+     with Export, Convention => C, External_Name => "ce_think_pending";
+   --  1 when the host should search for the side to move (external engine).
+
+   function Ce_Think_Playouts return Integer
+     with Export, Convention => C, External_Name => "ce_think_playouts";
+   --  Playouts for this move (the setting, capped in Debug).
+
+   function Ce_Think_Budget_Ms return Integer
+     with Export, Convention => C, External_Name => "ce_think_budget_ms";
+   --  Time for this move in ms (0 = no limit, Debug).
+
+   function Ce_Playouts return Integer
+     with Export, Convention => C, External_Name => "ce_playouts";
+   --  The playouts setting.
+
+   function Ce_Engine_Play (Mv : Integer; Visits : Integer; Win : Integer; Choices : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_engine_play";
+   --  The search's move for the side to move (-1 pass). 1 if accepted.
+
+   function Ce_Search_Begin (Seed : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_search_begin";
+   --  Starts a search for the side to move in the live position; returns
+   --  the root's children (0: the root rule or no move says pass).
+
+   function Ce_Search_Run (N : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_search_run";
+   --  N more playouts (0 .. 100 000); returns the playouts so far.
+
+   function Ce_Search_Best return Integer
+     with Export, Convention => C, External_Name => "ce_search_best";
+   --  Most visited root move (-1 pass).
+
+   function Ce_Search_Win return Integer
+     with Export, Convention => C, External_Name => "ce_search_win";
+   --  Its win rate for the side to move in 0.1 % (-1 none).
+
+   function Ce_Search_Nodes return Integer
+     with Export, Convention => C, External_Name => "ce_search_nodes";
+   --  Tree nodes in use.
+
+   function Ce_Search_Cands return Integer
+     with Export, Convention => C, External_Name => "ce_search_cands";
+   --  Candidates to show (up to 5).
+
+   function Ce_Search_Cand_Move (I : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_search_cand_move";
+   --  Candidate I (1-based, by visits): point, or -2.
+
+   function Ce_Search_Cand_Visits (I : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_search_cand_visits";
+
+   function Ce_Search_Cand_Win (I : Integer) return Integer
+     with Export, Convention => C, External_Name => "ce_search_cand_win";
+
 end Go.API;

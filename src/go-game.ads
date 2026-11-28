@@ -3,8 +3,9 @@
 --  ply) and the end of play (two passes, flag, resignation). Since v0.4 it
 --  also keeps the set of boards seen so far for POSITIONAL SUPERKO: a stone
 --  may not recreate any earlier whole-board position (passes are always
---  allowed). Scoring after two passes is item 7, so a two-pass end has no
---  winner yet.
+--  allowed). Since v0.5 (item 7) two passes are scored (area scoring with
+--  komi, Go.Score), and an Auto side can be played by the MCTS search
+--  (Go.Search) that the host runs in a Web Worker ("external" engine).
 with Interfaces; use Interfaces;
 with Go.Types;  use Go.Types;
 with Go.Board;  use Go.Board;
@@ -24,6 +25,14 @@ package Go.Game is
    --  batches Debug moves per animation frame, v0.4).
    Auto_Delay_Ms  : constant := 500;
    Debug_Delay_Ms : constant := 0;
+
+   --  The search's think amount (v0.5): playouts per move, chosen on the
+   --  page (?playouts=N). Debug caps it tiny so self-play stays fast. The
+   --  clock caps it too (Think_Budget_Ms).
+   Default_Playouts : constant := 1_000;
+   Max_Playouts     : constant := 1_000_000;
+   Debug_Playouts   : constant := 8;
+   Reserve_Ms       : constant := 10_000;   --  never planned into
 
    --  The boards seen in this game: an open-addressing set of Zobrist
    --  hashes (at most one per ply plus the empty board).
@@ -45,6 +54,8 @@ package Go.Game is
       Ms       : Natural := 0;   --  think time
       Choices  : Natural := 0;   --  candidates the random Auto chose from
       Captured : Natural := 0;
+      Visits   : Natural := 0;   --  search playouts (0: random Auto/human)
+      Win      : Integer := -1;  --  search win rate in 0.1 % (-1: none)
    end record;
 
    subtype Ply_Count is Natural range 0 .. Max_Plies;
@@ -71,6 +82,10 @@ package Go.Game is
       Seen       : Slot_Array;            --  0 = free slot
       Seen_Zero  : Boolean := False;      --  the hash 0 (kept apart)
       Seen_Count : Natural := 0;
+      Komi_X10   : Natural := 75;
+      Score      : Integer := 0;          --  set when two passes end play
+      External   : Boolean := False;      --  the host searches for Auto
+      Playouts   : Positive := Default_Playouts;
    end record;
 
    function Is_Valid (G : Game_State) return Boolean is
@@ -93,6 +108,39 @@ package Go.Game is
      with Pre => Is_Valid (G) and then Pt <= Last (G.Pos);
 
    procedure Set_Auto (G : in out Game_State; C : Color; On : Boolean);
+
+   --  External engine: when set, an Auto side to move waits for the host's
+   --  search (Engine_Play) instead of playing a random move in Tick.
+   procedure Set_External (G : in out Game_State; On : Boolean);
+   procedure Set_Playouts (G : in out Game_State; N : Positive);
+
+   --  The host should be searching for the side to move.
+   function Think_Pending (G : Game_State) return Boolean is
+     (G.External and then G.Running and then G.Status = Playing
+      and then G.Auto (G.Pos.To_Move));
+
+   --  Playouts for this move: the setting, capped by Debug_Playouts in
+   --  Debug.
+   function Think_Playouts (G : Game_State) return Positive is
+     (if G.Debug then Positive'Min (G.Playouts, Debug_Playouts)
+      else G.Playouts);
+
+   --  Time for this move (ms), simple and safe for sudden death: 5 % of
+   --  the clock left, never planning into the last Reserve_Ms; below that a
+   --  floor of 50 ms (or a quarter of what is left). 0 in Debug (no limit:
+   --  the playout cap keeps it short).
+   function Think_Budget_Ms (G : Game_State) return Natural;
+
+   --  The search's move (Pass_Move to pass) for the side to move, with its
+   --  playouts and win rate (0.1 %). Accepted only while Think_Pending and
+   --  when legal (board rules and positional superko).
+   procedure Engine_Play (G       : in out Game_State;
+                          Mv      : Integer;
+                          Visits  : Natural;
+                          Win     : Integer;
+                          Choices : Natural;
+                          Accepted : out Boolean)
+     with Pre => Is_Valid (G), Post => Is_Valid (G);
    procedure Set_Debug (G : in out Game_State; On : Boolean);
 
    --  Play / pause; nothing to run once the game is over.
@@ -130,7 +178,8 @@ package Go.Game is
    procedure Nav_To (G : in out Game_State; Ply : Ply_Count)
      with Pre => Is_Valid (G), Post => Is_Valid (G);
 
-   --  -1 no winner (yet), 0 Black, 1 White.
+   --  -1 no winner (yet, or a draw), 0 Black, 1 White. Two passes are
+   --  decided by G.Score (area scoring with komi).
    function Winner (G : Game_State) return Integer
      with Post => Winner'Result in -1 .. 1;
 

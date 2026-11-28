@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Web smoke (bot-side): loads the built docs/index.html headless in Chromium,
 once from file:// and once from a local http server. Checks the wasm and the
-stamp, the 9x9 board, the ada-chess layout (clocks, scoresheet, engine box,
+stamp, the board sizes, the ada-chess layout (clocks, scoresheet, engine box,
 nav, command bar), legal play with real clicks (capture, ko refusal, suicide
-refusal, two passes, replay, resign, flag fall), an Auto game to its end, and
-the F9 report with the game as SGF.
+refusal, superko, two passes scored, replay, resign, flag fall), the MCTS
+search in its Web Worker (thinking line, think setting, page fallback), a
+Debug game to its scored end, the two game files (end and Pause), Robert's
+v0.4 game scored, and the F9 report with the game as SGF.
 
 Usage: python3 tools/smoke_web.py [shots-dir]      (default: shots/ beside the repo)
 Needs Python Playwright with Chromium. Build first: ./build.sh
@@ -16,6 +18,7 @@ import re
 import socketserver
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -55,12 +58,15 @@ sgf_by_run = {}
 sizes_seen = {}
 timings = {}
 ROBERT = (ROOT / 'tests' / 'games' / 'v0.3-robert-216.txt').read_text().strip()
+ROBERT4 = (ROOT / 'tests' / 'games' / 'v0.4-robert-542.txt').read_text().strip()
 
 
 def run(pw, url, label, first):
     b = pw.chromium.launch()
     ctx = b.new_context(viewport={"width": 1100, "height": 800}, accept_downloads=True)
     page = ctx.new_page()
+    downloads = []
+    page.on("download", lambda d: downloads.append((time.time(), d)))
     problems = []
     page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: problems.append(str(e)))
@@ -98,14 +104,16 @@ def run(pw, url, label, first):
     stamp = page.inner_text("#stamp")
     want = (DOCS / "version.txt").read_text().strip()
     check(ev("adaGo.wasmBytes") > 500, p + "wasm module loaded")
-    check(ev("typeof adaGo.exports().ce_auto_steps") == "function", p + "ce_* exports present (ce_auto_steps)")
+    check(ev("typeof adaGo.exports().ce_search_run") == "function" and ev("typeof adaGo.exports().ce_score_x10") == "function", p + "ce_* exports present (search, score)")
+    page.wait_for_function("adaGo.engineMode() !== 'starting'", timeout=10000)
+    check(ev("adaGo.engineMode()") == "worker", p + "MCTS runs in a Web Worker (%s)" % ev("adaGo.engineMode()"))
     m = re.fullmatch(r"v(\d+)\.(\d+) b(\d{8})-(\d{4}) ([0-9a-f]{7}|nogit)\+?", stamp)
     check(m is not None, p + "stamp format vMAJOR.MINOR bYYYYMMDD-HHMM sha: " + stamp)
     check(stamp == want, p + "stamp equals docs/version.txt")
     check(ev("adaGo.stamp") == stamp, p + "stamp in the script equals the one shown")
     if m:
         check(ev("adaGo.exports().ce_version()") == int(m[1]) * 1000 + int(m[2]), p + "ce_version matches the stamp")
-        check((int(m[1]), int(m[2])) == (0, 4), p + "version 0.4")
+        check((int(m[1]), int(m[2])) == (0, 5), p + "version 0.5")
         built = datetime.strptime(m[3] + m[4], "%Y%m%d%H%M")
         now = datetime.now(ZoneInfo("Europe/Berlin")).replace(tzinfo=None)
         check(abs((now - built).total_seconds()) < 6 * 3600, p + "stamp time is Berlin time of today")
@@ -129,8 +137,9 @@ def run(pw, url, label, first):
     check(ev("[...document.getElementById('clocks').children].map(e => e.id).join(',')") == "indB,clkB,clkW,indW", p + "clock order: Black, White with side squares")
     hd = page.inner_text("#moves .hd")
     check("Black \u2013 White" in hd and "Limit: 10 min" in hd, p + "scoresheet header")
-    check(page.inner_text("#engName") == "ada-go 0.4", p + "engine name row 'ada-go 0.4'")
-    check("No search yet" in page.inner_text("#engInfo"), p + "thinking panel: No search yet")
+    check(page.inner_text("#engName") == "ada-go 0.5", p + "engine name row 'ada-go 0.5'")
+    check("MCTS" in page.inner_text("#engInfo"), p + "thinking panel describes MCTS")
+    check(page.is_visible("#thinkSel") and page.input_value("#thinkSel") == "1000", p + "Think setting (playouts per move): " + page.input_value("#thinkSel"))
     check(ev("[...document.querySelectorAll('#nav button')].map(e => e.id).join(',')") == "navStart,navBack,navPlay,navFwd,navEnd,btnPass,btnResign", p + "nav: |< < play > >| Pass Resign")
     bar = page.inner_text("#bar")
     for word in ("EXIT", "NEW", "Seed", "Size", "BOARD", "Auto White", "Auto Black", "Debug", "Report", "Sound on"):
@@ -224,6 +233,8 @@ def run(pw, url, label, first):
     page.click("#btnPass")
     check(ev("adaGo.exports().ce_status()") == 1 and ev("adaGo.exports().ce_plies()") == 5, p + "pass x2 ends play")
     check("Both passed" in page.inner_text("#moveResult") and ev("adaGo.exports().ce_ply_move(5)") == -1, p + "result row: both passed")
+    check("White wins by 4.5" in page.inner_text("#moveResult") and "W+4.5" in page.inner_text("#stText") and ev("adaGo.result()") == "W+4.5"
+          and ev("adaGo.exports().ce_winner()") == 1, p + "two passes scored: B 3 - W 1 - komi 6.5 = W+4.5")
     check(page.is_disabled("#btnPass") and page.is_disabled("#navPlay"), p + "Pass and play disabled after the end")
     check("pass" in page.inner_text("#moveBody td.mv[data-ply='4']"), p + "pass on the scoresheet")
     check(any(e["kind"] == "game_over" for e in ev("adaGo.events()")), p + "game_over event")
@@ -278,50 +289,99 @@ def run(pw, url, label, first):
     check(ev("adaGo.exports().ce_plies()") == 101 and ev("adaGo.exports().ce_answer()") == 7 and "Superko" in page.inner_text("#stText"),
           p + "superko: the click at ply 102 is refused with a note")
 
-    # normal Auto speed: one move per 500 ms
+    # Robert's v0.4 game (542 plies, "?" in v0.4): scored through the page
+    new_game(1903820231)
     page.select_option("#sizeSel", "19")
+    humans()
+    ok = ev("""(mv) => { const a = adaGo.exports(); let ok = 0;
+        for (const m of mv.split(';').slice(1)) { const c = m.slice(2, 4);
+          ok += c.length < 2 ? a.ce_pass() : a.ce_play((18 - (c.charCodeAt(1) - 97)) * 19 + (c.charCodeAt(0) - 97)); }
+        adaGo.afterChange(); return ok; }""", ROBERT4)
+    check(ok == 542 and ev("adaGo.exports().ce_status()") == 1 and ev("adaGo.result()") == "B+115.5"
+          and "Black wins by 115.5" in page.inner_text("#stText"), p + "Robert's v0.4 game: 542 plies, scored B+115.5 (%s)" % ev("adaGo.result()"))
+
+    # the search in the worker: thinking line, progress, think setting, Pause writes both files
     for box in ("#autoW", "#autoB"):
         if not page.is_checked(box):
             page.click(box)
     if page.is_checked("#dbgT"):
         page.click("#dbgT")
+    page.select_option("#sizeSel", "9")
+    page.select_option("#thinkSel", "1000")
     new_game(4242)
     page.click("#navPlay")
-    page.wait_for_timeout(1300)
-    slow = ev("adaGo.exports().ce_plies()")
-    check(1 <= slow <= 3, p + "Auto without Debug: 500 ms per move (%d plies in 1.3 s)" % slow)
-    check(page.is_visible("#thinkOv"), p + "thinking overlay while Auto runs")
+    page.wait_for_function("adaGo.exports().ce_plies() >= 6", timeout=20000)
+    v1 = ev("adaGo.exports().ce_ply_visits(1)")
+    check(v1 == 1000 and ev("adaGo.exports().ce_ply_auto(1)") == 1 and 0 <= ev("adaGo.exports().ce_ply_win(1)") <= 1000,
+          p + "normal mode: 1000 playouts per move (%d), win rate recorded" % v1)
+    info = page.inner_text("#engInfo")
+    check(re.search(r"\d+ playouts \u00b7 win \d+\.\d% \u00b7 \d+ nodes \u00b7 \d+ ms", info) is not None or "searching" in info, p + "thinking line: playouts, win rate, nodes, ms (" + info + ")")
+    check(len(page.inner_text("#engCands").split("|")) >= 3, p + "thinking line: top candidates (" + page.inner_text("#engCands") + ")")
+    check(re.fullmatch(r"(Black|White) \d+\.\d%", page.inner_text("#engEval")) is not None, p + "Score box shows Black's winning chance (" + page.inner_text("#engEval") + ")")
+    check(ev("adaGo.workerMoves()") >= 6, p + "moves came from the worker")
+    page.select_option("#thinkSel", "64000")
+    page.wait_for_function("document.getElementById('engInfo').textContent.startsWith('searching')", timeout=10000)
+    check(page.is_visible("#thinkOv"), p + "thinking overlay while the search runs")
+    n_before = len(downloads)
+    plies_now = ev("adaGo.exports().ce_plies()")
     page.click("#navPlay")
+    page.wait_for_timeout(900)
+    new = downloads[n_before:]
+    names = [d.suggested_filename for _, d in new]
+    want_b = "ada-go-b-v0.5-s4242-p%d.json" % plies_now
+    want_w = "ada-go-w-v0.5-s4242-p%d.json" % plies_now
+    check(names == [want_b, want_w], p + "Pause writes the Black and White files: " + str(names))
+    if len(new) == 2:
+        gap = new[1][0] - new[0][0]
+        check(gap >= 0.3, p + "the second file follows after about 0.4 s (%.2f s)" % gap)
+        fb = json.loads(Path(new[0][1].path()).read_text())
+        fw = json.loads(Path(new[1][1].path()).read_text())
+        check(fb["reason"] == "pause" and fb["custom"]["side"] == "b" and fw["custom"]["side"] == "w"
+              and fb["test_key"] == "ada-go/b/s4242/p%d" % plies_now and fb["schema"]["name"] == "poncelet-report",
+              p + "pause files: reason, side, test_key")
+        check(len(fb["custom"]["th"]) == (plies_now + 1) // 2 and len(fw["custom"]["th"]) == plies_now // 2
+              and fb["custom"]["th"][0][4] == 1000 and "|" in fb["custom"]["th"][0][6], p + "pause files: one row per own move with playouts and candidates")
+    check(ev("adaGo.exports().ce_running()") == 0, p + "paused")
+    page.select_option("#thinkSel", "250")
 
-    # Debug = full speed: a whole 19x19 Auto game through the real frame loop
+    # Debug: Auto at full speed (search capped at 8 playouts), a whole 19x19 game
+    page.select_option("#sizeSel", "19")
     page.click("#dbgT")
     new_game(777)
+    n_before = len(downloads)
     t0 = ev("performance.now()")
     page.click("#navPlay")
-    page.wait_for_function("adaGo.exports().ce_status() !== 0", timeout=20000)
+    page.wait_for_function("adaGo.exports().ce_status() !== 0", timeout=60000)
     t1 = ev("performance.now()")
     st, plies, frames = ev("[adaGo.exports().ce_status(), adaGo.exports().ce_plies(), adaGo.frames()]")
     secs = (t1 - t0) / 1000
     timings[label] = (secs, plies, frames)
-    check(st == 1 and plies > 300, p + "Debug 19x19 Auto game ends by two passes (%d plies)" % plies)
-    check(secs < 5, p + "Debug 19x19 game finishes within a few seconds (%.2f s, %d frames)" % (secs, frames))
-    check(frames <= plies, p + "moves batched per animation frame (%d frames for %d plies)" % (frames, plies))
+    check(st == 1 and plies > 300, p + "Debug 19x19 game ends by two passes (%d plies)" % plies)
+    check(secs < 10, p + "Debug 19x19 game finishes within a few seconds (%.2f s, %d frames)" % (secs, frames))
+    check(ev("adaGo.exports().ce_ply_visits(1)") == 8, p + "Debug caps the search at 8 playouts")
+    check(frames <= plies, p + "redraws batched per animation frame (%d frames for %d plies)" % (frames, plies))
     rows = page.locator("#moveBody tbody tr:not(:has(td.resrow))").count()
     check(rows == (plies + 1) // 2, p + "scoresheet has every move (%d rows)" % rows)
-    check(page.locator("#moveResult").count() == 1 and "Both passed" in page.inner_text("#moveResult"), p + "result row: both passed")
+    res = ev("adaGo.result()")
+    check(re.fullmatch(r"[BW]\+\d+\.5", res) is not None and res in page.inner_text("#moveResult"), p + "result row with the score: " + res)
+    page.wait_for_timeout(900)
+    new = downloads[n_before:]
+    names = [d.suggested_filename for _, d in new]
+    check(names == ["ada-go-b-v0.5-s777-p%d.json" % plies, "ada-go-w-v0.5-s777-p%d.json" % plies], p + "game end writes both files once: " + str(names))
+    if len(new) == 2:
+        fb = json.loads(Path(new[0][1].path()).read_text())
+        check(fb["reason"] == "end" and fb["custom"]["res"] == res and fb["custom"]["why"] == "two_passes"
+              and fb["custom"]["mode"] == "worker-playouts-250" and fb["custom"]["debug"] is True, p + "end file: result, reason, mode")
+        sgf_by_run[label + "-sidefile"] = fb["replay"]["moves"]
     check(not ev("adaGo.errors()"), p + "no Ada or JS errors recorded " + str(ev("adaGo.errors()")))
-    check(len([e for e in ev("adaGo.events()") if e["kind"] == "moves"]) >= 1, p + "batched moves logged as one event per frame")
     if first:
-        page.screenshot(path=str(SHOTS / "v0.4-game.png"), full_page=True)
-        page.click("#moveBody td.mv[data-ply='120']")
-        page.screenshot(path=str(SHOTS / "v0.4-page.png"), full_page=True)
-        page.click("#navEnd")
+        page.screenshot(path=str(SHOTS / "v0.5-game.png"), full_page=True)
 
     # report with the game
     page.click("#btnReport")
     check(page.is_visible("#mReport"), p + "Report opens the dialog")
     page.fill("#rpExpected", "smoke expectation")
-    with page.expect_download() as dl:
+    with page.expect_download(predicate=lambda d: "-f9-" in d.suggested_filename) as dl:
         page.click("#rpSave")
     d = dl.value
     rep = json.loads(Path(d.path()).read_text())
@@ -331,16 +391,42 @@ def run(pw, url, label, first):
     check(mv.startswith(";B[") and mv.count(";") == plies and len(rep["custom"]["moves"]) == plies, p + "report: SGF moves for every ply")
     sgf = rep["replay"]["sgf"]
     check(sgf.startswith("(;GM[1]FF[4]") and "SZ[19]" in sgf and "KM[7.5]" in sgf and "RU[Chinese]" in sgf and sgf.endswith(")"), p + "report: full SGF game record")
-    check(re.fullmatch(r"ada-go-f9-v0\.4-s777-p%d\.json" % plies, d.suggested_filename) is not None, p + "report file name: " + d.suggested_filename)
+    check(re.fullmatch(r"ada-go-f9-v0\.5-s777-p%d\.json" % plies, d.suggested_filename) is not None, p + "report file name: " + d.suggested_filename)
+    check("RE[" + res + "]" in sgf and rep["custom"]["result"] == res and rep["custom"]["score_x10"] == ev("adaGo.exports().ce_score_x10()"), p + "report: scored result in SGF RE and custom")
+    check(set(rep["custom"]["side_files"]) == {"b", "w"} and rep["engine"]["search"] == "mcts-uct-v1" and rep["engine"]["mode"] == "worker", p + "report: side files and the search mode")
     check(re.fullmatch(r"[0-9a-f]{16}", rep["state_hash"]) and rep["state_hash"] == ev("adaGo.hash()") and "zobrist" in rep["state_hash_kind"], p + "report: Zobrist state_hash from the core")
     check(rep["custom"]["size"] == 19 and "superko" in rep["custom"]["ko_rule"], p + "report: size and ko rule")
     sgf_by_run[label] = mv
+    if first:
+        # the page in play: a 9x9 game against the engine, paused with the thinking line
+        page.keyboard.press("Escape")
+        page.click("#dbgT")
+        page.select_option("#sizeSel", "9")
+        page.select_option("#thinkSel", "1000")
+        new_game(20261128)
+        page.click("#navPlay")
+        page.wait_for_function("adaGo.exports().ce_plies() >= 31", timeout=30000)
+        page.click("#navPlay")
+        page.wait_for_timeout(700)
+        page.screenshot(path=str(SHOTS / "v0.5-page.png"), full_page=True)
+        page.select_option("#thinkSel", "250")
     page.keyboard.press("F9")
     check(page.is_visible("#mReport"), p + "F9 opens the report dialog")
     page.keyboard.press("Escape")
 
     if label.startswith("http"):
         check(ev("adaGo.versionCheck") == "match", p + "version.txt check matches")
+        pg2 = ctx.new_page()
+        pg2.goto(url.split("?")[0] + "?engine=page&size=9&seed=5&playouts=50")
+        pg2.wait_for_function("window.adaGo && adaGo.ready")
+        if pg2.is_checked("#dbgT"):
+            pg2.click("#dbgT")
+        pg2.click("#navPlay")
+        pg2.wait_for_function("adaGo.exports().ce_status() !== 0", timeout=60000)
+        check(pg2.evaluate("adaGo.engineMode()") == "page" and pg2.evaluate("adaGo.exports().ce_ply_visits(1)") == 50
+              and pg2.evaluate("adaGo.workerMoves()") == 0 and re.fullmatch(r"[BW]\+\d+\.5", pg2.evaluate("adaGo.result()")) is not None,
+              p + "?engine=page: the same search on the page, ?playouts=50, game scored " + pg2.evaluate("adaGo.result()"))
+        pg2.close()
     else:
         check(ev("adaGo.versionCheck") == "skipped", p + "version check skipped on file://")
 
@@ -359,8 +445,8 @@ with sync_playwright() as pw:
     srv.shutdown()
 
 for k, (secs, plies, frames) in timings.items():
-    print("  timing %s: Debug 19x19 game %.2f s, %d plies, %d frames" % (k, secs, plies, frames))
+    print("  timing %s: Debug 19x19 MCTS game (8 playouts/move) %.2f s, %d plies, %d frames" % (k, secs, plies, frames))
 print("  board px at 1100x800 / 1920x1080:", sizes_seen)
-check(len(sgf_by_run) == 2 and sgf_by_run["file"] == sgf_by_run["http"], "seed 777 plays the same Auto game in both runs")
+check(sgf_by_run.get("file") and sgf_by_run.get("file") == sgf_by_run.get("http") == sgf_by_run.get("file-sidefile"), "seed 777 plays the same Debug game in both runs (and the end file holds it)")
 print("web smoke: %d checks, %d failed" % (checks, fails))
 sys.exit(1 if fails else 0)

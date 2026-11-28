@@ -3,11 +3,14 @@ with Go.Types;  use Go.Types;
 with Go.Rules;
 with Go.Game;   use Go.Game;
 with Interfaces; use Interfaces;
+with Go.Score;
+with Go.Search;
 
 package body Go.API is
 
    G         : Game_State;
    Next_Size : Board_Dim := Default_Board_Size;   --  for the next new game
+   T         : Go.Search.Tree;                     --  the one search (v0.5)
 
    function On (Pt : Integer) return Boolean is (On_Board (G.Pos.Size, Pt));
 
@@ -27,6 +30,9 @@ package body Go.API is
    begin
       Next_Size := Default_Board_Size;
       New_Game (G, 0, Next_Size);
+      T.Used := 1;
+      T.Pass_Now := True;
+      T.Playouts := 0;
    end Ce_Init;
 
    procedure Ce_New_Game (Seed : Integer) is
@@ -62,7 +68,7 @@ package body Go.API is
      (if I in 1 .. Star_Count (G.Pos.Size) then Star_Point (G.Pos.Size, I)
       else -1);
 
-   function Ce_Komi_X10 return Integer is (Default_Komi_X10 (G.Pos.Size));
+   function Ce_Komi_X10 return Integer is (G.Komi_X10);
 
    function Ce_Clock (Side : Integer) return Integer is
      (if Side in 0 .. 1 then G.Clock (Color'Val (Side)) else -1);
@@ -202,5 +208,87 @@ package body Go.API is
 
    function Ce_Ply_Captured (Ply : Integer) return Integer is
      (if In_Game (Ply) then G.Moves (Ply).Captured else -1);
+
+   function Ce_Ply_Visits (Ply : Integer) return Integer is
+     (if In_Game (Ply) then G.Moves (Ply).Visits else -1);
+
+   function Ce_Ply_Win (Ply : Integer) return Integer is
+     (if In_Game (Ply) then G.Moves (Ply).Win else -1);
+
+   function Ce_Score_X10 return Integer is
+     (if G.Status = Two_Passes then G.Score
+      else Go.Score.Score_X10 (G.Pos, G.Komi_X10));
+
+   function Ce_Area (Side : Integer) return Integer is
+   begin
+      if Side not in 0 .. 1 then
+         return -1;
+      end if;
+      declare
+         A : constant Go.Score.Area_Pair := Go.Score.Area (G.View);
+      begin
+         return A (Color'Val (Side));
+      end;
+   end Ce_Area;
+
+   procedure Ce_Set_External (On : Integer) is
+   begin
+      Set_External (G, On /= 0);
+   end Ce_Set_External;
+
+   procedure Ce_Set_Playouts (N : Integer) is
+   begin
+      if N >= 1 then
+         Set_Playouts (G, N);
+      end if;
+   end Ce_Set_Playouts;
+
+   function Ce_Think_Pending return Integer is (B (Think_Pending (G)));
+   function Ce_Think_Playouts return Integer is (Think_Playouts (G));
+   function Ce_Think_Budget_Ms return Integer is (Think_Budget_Ms (G));
+   function Ce_Playouts return Integer is (G.Playouts);
+
+   function Ce_Engine_Play (Mv : Integer; Visits : Integer; Win : Integer;
+                            Choices : Integer) return Integer
+   is
+      Ok : Boolean;
+   begin
+      if Mv < -1 or else Mv > Max_Points - 1 then
+         return 0;
+      end if;
+      Engine_Play (G, Mv, Natural'Max (Visits, 0),
+                   Integer'Max (Integer'Min (Win, 1000), -1),
+                   Natural'Max (Choices, 0), Ok);
+      return B (Ok);
+   end Ce_Engine_Play;
+
+   function Ce_Search_Begin (Seed : Integer) return Integer is
+   begin
+      Go.Search.Begin_Search (T, G, Natural'Max (Seed, 0));
+      return Go.Search.Root_Children (T);
+   end Ce_Search_Begin;
+
+   function Ce_Search_Run (N : Integer) return Integer is
+   begin
+      Go.Search.Run (T, Integer'Min (Integer'Max (N, 0), 100_000));
+      return T.Playouts;
+   end Ce_Search_Run;
+
+   function Ce_Search_Best return Integer is (Go.Search.Best_Move (T));
+   function Ce_Search_Win return Integer is (Go.Search.Best_Win (T));
+   function Ce_Search_Nodes return Integer is (Go.Search.Nodes_Used (T));
+   function Ce_Search_Cands return Integer is (Go.Search.Cand_Count (T));
+
+   function Ce_Search_Cand_Move (I : Integer) return Integer is
+     (if I in 1 .. Go.Search.Cand_Count (T)
+      then T.Nodes (Go.Search.Cand_Node (T, I)).Mv else -2);
+
+   function Ce_Search_Cand_Visits (I : Integer) return Integer is
+     (if I in 1 .. Go.Search.Cand_Count (T)
+      then T.Nodes (Go.Search.Cand_Node (T, I)).Visits else -1);
+
+   function Ce_Search_Cand_Win (I : Integer) return Integer is
+     (if I in 1 .. Go.Search.Cand_Count (T)
+      then Go.Search.Win_Of (T, Go.Search.Cand_Node (T, I)) else -1);
 
 end Go.API;

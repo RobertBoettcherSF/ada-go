@@ -35,8 +35,8 @@ mkdir -p obj/wasm docs
 cd obj/wasm
 FLAGS="-c --target=wasm32 -O2 -gnat2022 -gnatwa -gnatwe -gnatw.X -gnatp --RTS=$RTS"
 for F in ../../src/go.ads ../../src/go-types.ads ../../src/go-board.adb \
-         ../../src/go-rules.adb ../../src/go-random.adb ../../src/go-game.adb \
-         ../../src/go-api.adb; do
+         ../../src/go-rules.adb ../../src/go-random.adb ../../src/go-score.adb \
+         ../../src/go-game.adb ../../src/go-search.adb ../../src/go-api.adb; do
   "$CC" $FLAGS -I../../src "$F"
 done
 # memcpy / memmove / memset / memcmp from the AdaWebPack runtime
@@ -49,7 +49,11 @@ ce_set_debug ce_debug ce_toggle_run ce_running ce_tick ce_status \
 ce_winner ce_take_end ce_resign_side ce_resign ce_plies ce_max_plies \
 ce_view_ply ce_nav ce_nav_to ce_ply_move ce_ply_auto ce_ply_ms \
 ce_ply_choices ce_ply_captured \
-ce_auto_steps ce_hash_hi ce_hash_lo"
+ce_auto_steps ce_hash_hi ce_hash_lo \
+ce_ply_visits ce_ply_win ce_score_x10 ce_area ce_think_pending ce_think_playouts \
+ce_think_budget_ms ce_playouts ce_engine_play ce_set_external ce_set_playouts \
+ce_search_begin ce_search_run ce_search_best ce_search_win ce_search_nodes \
+ce_search_cands ce_search_cand_move ce_search_cand_visits ce_search_cand_win"
 set --
 for E in $EXPORTS; do set -- "$@" "--export=$E"; done
 "$LD" --no-entry --allow-undefined --strip-all "$@" \
