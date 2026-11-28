@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ada-go</title>
+<style>
+:root {
+  --bd: min(640px, calc(100vh - 150px), calc(100vw - 36px));
+  --win: #d4d0c8; --hi: #ffffff; --lo: #808080; --dk: #404040;
+  --wood: #d2aa6e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #9a9a9a; font: 14px/1.3 Tahoma, Verdana, "DejaVu Sans", Arial, sans-serif; color: #000; }
+button { font: inherit; }
+.raised { background: var(--win); border: 2px solid; border-color: var(--hi) var(--dk) var(--dk) var(--hi); }
+.sunken { background: var(--win); border: 2px solid; border-color: var(--lo) var(--hi) var(--hi) var(--lo); }
+#app { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 10px;
+  max-width: 1100px; margin: 8px auto; padding: 10px; }
+#left { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#boardwrap { padding: 4px; position: relative; }
+#board { display: block; width: var(--bd); height: var(--bd); border: 1px solid #000; }
+#board .bg { fill: var(--wood); }
+#board .ln { stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+#board .frame { stroke: #000; stroke-width: 1.6; fill: none; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+#board .star { fill: #000; }
+#board .coord { fill: #3a2a10; font: 13px "DejaVu Sans", Verdana, Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
+#board .stone.b { fill: url(#gB); stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; }
+#board .stone.w { fill: url(#gW); stroke: #555; stroke-width: 1; vector-effect: non-scaling-stroke; }
+#board .last { fill: none; stroke-width: 2.2; vector-effect: non-scaling-stroke; }
+#board .last.on-b { stroke: #fff; } #board .last.on-w { stroke: #000; }
+#board .last.on-e { stroke: #000; }
+#status { padding: 6px 10px; width: 100%; min-height: 34px; }
+#right { display: flex; flex-direction: column; gap: 10px; min-width: 260px; }
+#clocks { display: flex; align-items: center; justify-content: space-around; padding: 10px 8px; gap: 6px; }
+.ind { width: 10px; height: 10px; border: 1px solid #000; background: transparent; flex: none; }
+.ind.on { background: #000; box-shadow: 0 0 0 2px var(--win), 0 0 0 3px #000; }
+.clock { background: #000; font: bold 30px/1 "DejaVu Sans Mono", Consolas, "Courier New", monospace;
+  padding: 8px 12px; min-width: 6.4ch; text-align: center; border: 1px solid #000; }
+.clock.b { color: #00e000; } .clock.w { color: #ffff00; }
+.who { text-align: center; font-weight: bold; font-size: 12px; }
+#moves { flex: 1; min-height: 150px; display: flex; flex-direction: column; background: #c8c8c8; }
+#moves .hd { display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; background: #000080; color: #fff; }
+#moves .body { flex: 1; padding: 8px; color: #333; background: #fffef6; }
+#engine { padding: 8px 10px; display: grid; gap: 6px; }
+#engine .box { padding: 3px 8px; }
+#engine .name { font-weight: bold; }
+#bar { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px; }
+#bar .cmd { padding: 4px 12px; cursor: pointer; font-weight: bold; }
+#bar .cmd:active { border-color: var(--dk) var(--hi) var(--hi) var(--dk); }
+#seedBox { display: flex; align-items: center; gap: 4px; padding: 2px 6px; font-size: 12px; font-weight: bold; }
+#seedBox input { width: 8.5em; font: inherit; font-weight: normal; padding: 1px 3px; border: 1px solid #808080; background: #fff; }
+#autobar { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 4px 8px; }
+#autobar label { display: flex; align-items: center; gap: 4px; font-weight: bold; padding: 2px 4px; cursor: pointer; white-space: nowrap; }
+#autobar .tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+#autobar .tools button { padding: 2px 8px; cursor: pointer; }
+.flag { width: 28px; height: 20px; padding: 0 !important; border: 1px solid #000; display: block; cursor: pointer; background: none; }
+.flag svg { width: 100%; height: 100%; display: block; }
+.flag[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
+#foot { text-align: center; font-size: 12px; color: #222; padding-bottom: 10px; }
+#foot code { background: #e8e8e8; padding: 1px 5px; }
+#banner { display: none; background: #ffffc0; border-bottom: 2px solid #c0a000; padding: 6px 10px; text-align: center; }
+#banner.show { display: block; }
+@media (max-width: 899px) {
+  :root { --bd: min(640px, calc(100vw - 36px)); }
+  #app { grid-template-columns: 1fr; padding: 6px; gap: 8px; margin: 0 auto; }
+  #bar { grid-column: 1; }
+  #autobar { flex-basis: 100%; }
+  .clock { font-size: 22px; padding: 6px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="banner" role="status"><span data-t="newer"></span> <a id="reload" href="#" data-t="reload"></a></div>
+<div id="app" class="raised">
+  <div id="left">
+    <div id="boardwrap" class="sunken"><svg id="board" role="img" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="status" class="sunken" aria-live="polite"><div id="stText"></div></div>
+  </div>
+  <div id="right">
+    <div id="clocks" class="sunken">
+      <div><div class="who" data-t="black"></div><div class="clock b" id="clkB" aria-label="Black clock">10:00</div></div>
+      <span class="ind" id="indB"></span><span class="ind" id="indW"></span>
+      <div><div class="who" data-t="white"></div><div class="clock w" id="clkW" aria-label="White clock">10:00</div></div>
+    </div>
+    <div id="moves" class="sunken">
+      <div class="hd"><b data-t="moves"></b><span id="level"></span></div>
+      <div class="body" id="moveBody"></div>
+    </div>
+    <div id="engine" class="sunken">
+      <div class="box raised name" id="engName">ada-go</div>
+      <div class="box raised" id="engLine" data-t="noSearch"></div>
+    </div>
+  </div>
+  <div id="bar" class="raised">
+    <button class="cmd raised" id="btnNew" data-t="new"></button>
+    <label id="seedBox" class="sunken"><span data-t="seedLbl"></span><input id="seedIn" inputmode="numeric" maxlength="10" autocomplete="off" data-ph="seedPh"></label>
+    <div id="autobar" class="sunken">
+      <label><input type="checkbox" id="autoB" checked> <span data-t="autoBlack"></span></label>
+      <label><input type="checkbox" id="autoW" checked> <span data-t="autoWhite"></span></label>
+      <label data-title="debugTip"><input type="checkbox" id="dbgT"> <span data-t="debug"></span></label>
+      <span class="tools">
+        <button class="raised" id="btnReport" data-t="report" data-title="reportTip"></button>
+        <button class="flag" data-lang="en-GB" title="English"><svg viewBox="0 0 60 30"><rect width="60" height="30" fill="#012169"/><path d="M0 0l60 30M60 0L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30M60 0L0 30" stroke="#C8102E" stroke-width="2"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></svg></button>
+        <button class="flag" data-lang="de" title="Deutsch"><svg viewBox="0 0 5 3"><rect width="5" height="1" fill="#000"/><rect y="1" width="5" height="1" fill="#D00"/><rect y="2" width="5" height="1" fill="#FFCE00"/></svg></button>
+        <button class="flag" data-lang="es" title="Español"><svg viewBox="0 0 4 3"><rect width="4" height="3" fill="#AA151B"/><rect y=".75" width="4" height="1.5" fill="#F1BF00"/></svg></button>
+        <button class="flag" data-lang="fr" title="Français"><svg viewBox="0 0 3 2"><rect width="1" height="2" fill="#002395"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ED2939"/></svg></button>
+      </span>
+    </div>
+  </div>
+</div>
+<div id="foot"><code id="stamp">v0.2 b20261128-1736 8002cac</code> &middot; <span data-t="footNote"></span></div>
+<script>
+"use strict";
+// The page only draws, forwards input and writes files. Everything about the
+// game (board, size, stones, clocks, komi) comes from the Ada core via ce_*.
+const STAMP = "v0.2 b20261128-1736 8002cac";
+const WASM_B64 = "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";
+const REPO = "RobertBoettcherSF/ada-go";
+const PAGES = "https://robertboettchersf.github.io/ada-go/";
+const $ = (id) => document.getElementById(id);
+const COLS = "ABCDEFGHJKLMNOPQRST";          // no I, as on a Go board
+const SEED_MAX = 2147483646;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("ada-go." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("ada-go." + k, JSON.stringify(v)); } catch (e) { /* private mode or file:// */ } },
+};
+const events = [], errors = [];
+const event = (kind, data) => events.push({ t: Date.now(), kind, ...(data || {}) });
+
+// ---- Text (en-GB, de, es, fr) ----
+const T = {
+  "en-GB": {
+    black: "Black", white: "White", moves: "Moves", new: "NEW", seedLbl: "Seed", seedPh: "random",
+    autoBlack: "Auto Black", autoWhite: "Auto White", debug: "Debug", report: "Report",
+    debugTip: "Debug: short fixed thinks for bug hunting (takes effect once search exists)",
+    reportTip: "Write a report file (F9)",
+    noSearch: "No search yet (MCTS comes in a later item)", noMoves: "No moves yet. Legal play comes in the next item.",
+    toPlayB: "Black to play", toPlayW: "White to play", footNote: "Go in Plain Ada, compiled to WebAssembly",
+    newer: "A newer version of this page exists.", reload: "Open it", rules: "area scoring", komi: "komi",
+    boardLbl: "Go board", stonesLbl: "stones",
+  },
+  de: {
+    black: "Schwarz", white: "Weiß", moves: "Züge", new: "NEU", seedLbl: "Seed", seedPh: "zufällig",
+    autoBlack: "Auto Schwarz", autoWhite: "Auto Weiß", debug: "Debug", report: "Bericht",
+    debugTip: "Debug: kurze feste Denkzeit zur Fehlersuche (wirkt, sobald es eine Suche gibt)",
+    reportTip: "Berichtsdatei schreiben (F9)",
+    noSearch: "Noch keine Suche (MCTS kommt später)", noMoves: "Noch keine Züge. Regelgerechtes Spiel kommt im nächsten Schritt.",
+    toPlayB: "Schwarz am Zug", toPlayW: "Weiß am Zug", footNote: "Go in reinem Ada, nach WebAssembly übersetzt",
+    newer: "Es gibt eine neuere Version dieser Seite.", reload: "Öffnen", rules: "Flächenwertung", komi: "Komi",
+    boardLbl: "Go-Brett", stonesLbl: "Steine",
+  },
+  es: {
+    black: "Negras", white: "Blancas", moves: "Jugadas", new: "NUEVA", seedLbl: "Semilla", seedPh: "aleatoria",
+    autoBlack: "Auto Negras", autoWhite: "Auto Blancas", debug: "Depurar", report: "Informe",
+    debugTip: "Depurar: pensar poco y fijo para buscar errores (actúa cuando haya búsqueda)",
+    reportTip: "Escribir un archivo de informe (F9)",
+    noSearch: "Aún sin búsqueda (MCTS llegará más tarde)", noMoves: "Aún no hay jugadas. El juego legal llega en el próximo paso.",
+    toPlayB: "Juegan las negras", toPlayW: "Juegan las blancas", footNote: "Go en Ada puro, compilado a WebAssembly",
+    newer: "Existe una versión más nueva de esta página.", reload: "Abrir", rules: "puntuación por área", komi: "komi",
+    boardLbl: "Tablero de Go", stonesLbl: "piedras",
+  },
+  fr: {
+    black: "Noir", white: "Blanc", moves: "Coups", new: "NOUVELLE", seedLbl: "Graine", seedPh: "aléatoire",
+    autoBlack: "Auto Noir", autoWhite: "Auto Blanc", debug: "Debug", report: "Rapport",
+    debugTip: "Debug : réflexion courte et fixe pour chercher des bogues (effet dès qu'une recherche existe)",
+    reportTip: "Écrire un fichier de rapport (F9)",
+    noSearch: "Pas encore de recherche (MCTS viendra plus tard)", noMoves: "Aucun coup pour l'instant. Le jeu légal arrive à l'étape suivante.",
+    toPlayB: "Au tour du Noir", toPlayW: "Au tour du Blanc", footNote: "Go en Ada pur, compilé en WebAssembly",
+    newer: "Une version plus récente de cette page existe.", reload: "L'ouvrir", rules: "décompte par aire", komi: "komi",
+    boardLbl: "Goban", stonesLbl: "pierres",
+  },
+};
+let lang = store.get("lang", "en-GB");
+if (!T[lang]) lang = "en-GB";
+const tr = (k) => T[lang][k];
+
+// ---- The Ada module ----
+let ada = null;
+async function loadAda() {
+  const url = new URLSearchParams(location.search).get("wasm");   // test hook: load from a served .wasm
+  let bytes;
+  if (url) bytes = await (await fetch(url, { cache: "no-store" })).arrayBuffer();   // from bytes: any MIME label works
+  else bytes = Uint8Array.from(atob(WASM_B64), (c) => c.charCodeAt(0));
+  const imports = { env: {
+    // Ada last-chance handler (AdaWebPack runtime): message (file:line) and line.
+    __gnat_put_exception(addr, len, line) {
+      const msg = new TextDecoder().decode(new Uint8Array(ada.memory.buffer, addr, len));
+      errors.push({ kind: "ada_last_chance", message: msg, file: msg.split(":")[0], line });
+    },
+  } };
+  const { instance } = await WebAssembly.instantiate(bytes, imports);
+  ada = instance.exports;
+  ada.ce_init();
+  event("wasm_loaded", { source: url ? "url" : "inline", bytes: bytes.byteLength });
+  return bytes.byteLength;
+}
+
+// ---- Seed ----
+const validSeed = (s) => /^[0-9]{1,10}$/.test(s) && Number(s) >= 1 && Number(s) <= SEED_MAX;
+const randomSeed = () => 1 + Math.floor(Math.random() * SEED_MAX);
+let seed = 0;
+{
+  const q = new URLSearchParams(location.search).get("seed");
+  seed = q && validSeed(q) ? Number(q) : randomSeed();
+}
+
+// ---- Drawing the board (from ce_* values only) ----
+const U = 40, M = 52;                 // grid unit and margin, in SVG units
+const NS = "http://www.w3.org/2000/svg";
+function drawBoard() {
+  const n = ada.ce_board_size();
+  const W = (n - 1) * U + 2 * M;
+  const x = (c) => M + c * U, y = (r) => M + (n - 1 - r) * U;      // row 0 is the bottom line
+  let s = `<defs>
+    <radialGradient id="gB" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".45" stop-color="#1c1c1c"/><stop offset="1" stop-color="#000"/></radialGradient>
+    <radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#ececec"/><stop offset="1" stop-color="#bdbdbd"/></radialGradient></defs>`;
+  s += `<rect class="bg" x="0" y="0" width="${W}" height="${W}"/>`;
+  for (let i = 0; i < n; i++) {
+    s += `<line class="ln h" x1="${x(0)}" y1="${y(i)}" x2="${x(n - 1)}" y2="${y(i)}"/>`;
+    s += `<line class="ln v" x1="${x(i)}" y1="${y(0)}" x2="${x(i)}" y2="${y(n - 1)}"/>`;
+  }
+  s += `<rect class="frame" x="${x(0)}" y="${y(n - 1)}" width="${(n - 1) * U}" height="${(n - 1) * U}"/>`;
+  for (let i = 1; i <= ada.ce_star_count(); i++) {
+    const p = ada.ce_star_point(i);
+    s += `<circle class="star" cx="${x(p % n)}" cy="${y(Math.floor(p / n))}" r="${n > 9 ? 4.2 : 4.6}"/>`;
+  }
+  for (let i = 0; i < n; i++) {
+    s += `<text class="coord cx top" x="${x(i)}" y="${M * 0.42}">${COLS[i]}</text>`;
+    s += `<text class="coord cx bot" x="${x(i)}" y="${W - M * 0.42}">${COLS[i]}</text>`;
+    s += `<text class="coord cy lft" x="${M * 0.42}" y="${y(i)}">${i + 1}</text>`;
+    s += `<text class="coord cy rgt" x="${W - M * 0.42}" y="${y(i)}">${i + 1}</text>`;
+  }
+  const last = ada.ce_last_move();
+  for (let p = 0; p < n * n; p++) {
+    const st = ada.ce_stone_at(p);
+    if (st === 1 || st === 2) s += `<circle class="stone ${st === 1 ? "b" : "w"}" data-pt="${p}" cx="${x(p % n)}" cy="${y(Math.floor(p / n))}" r="${U * 0.47}"/>`;
+  }
+  if (last >= 0) {                                  // the last-move mark: a ring, or a small square on an empty point
+    const st = ada.ce_stone_at(last), cx = x(last % n), cy = y(Math.floor(last / n));
+    if (st === 0) s += `<rect class="last on-e" x="${cx - 6}" y="${cy - 6}" width="12" height="12"/>`;
+    else s += `<circle class="last ${st === 1 ? "on-b" : "on-w"}" cx="${cx}" cy="${cy}" r="${U * 0.22}"/>`;
+  }
+  const b = $("board");
+  b.setAttribute("viewBox", `0 0 ${W} ${W}`);
+  b.setAttribute("aria-label", `${tr("boardLbl")} ${n}x${n}`);
+  b.dataset.size = String(n);
+  b.innerHTML = s;
+}
+
+const clockText = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
+const komiText = () => (ada.ce_komi_x10() / 10).toFixed(1);
+function drawAll() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = tr(e.dataset.t); });
+  document.querySelectorAll("[data-ph]").forEach((e) => { e.placeholder = tr(e.dataset.ph); });
+  document.querySelectorAll("[data-title]").forEach((e) => { e.title = tr(e.dataset.title); });
+  document.querySelectorAll(".flag").forEach((f) => f.setAttribute("aria-pressed", String(f.dataset.lang === lang)));
+  if (!ada) return;
+  const n = ada.ce_board_size();
+  drawBoard();
+  $("clkB").textContent = clockText(ada.ce_clock(0));
+  $("clkW").textContent = clockText(ada.ce_clock(1));
+  const side = ada.ce_side_to_move();
+  $("indB").classList.toggle("on", side === 0);
+  $("indW").classList.toggle("on", side === 1);
+  $("stText").textContent = tr(side === 0 ? "toPlayB" : "toPlayW") + " \u00b7 " +
+    ada.ce_stones(0) + "/" + ada.ce_stones(1) + " " + tr("stonesLbl");
+  $("level").textContent = `${n}\u00d7${n} \u00b7 ${tr("rules")} \u00b7 ${tr("komi")} ${komiText()} \u00b7 ${clockText(ada.ce_clock(0))}`;
+  $("moveBody").textContent = tr("noMoves");
+  $("engName").textContent = "ada-go " + STAMP.split(" ")[0].slice(1);
+  $("seedIn").placeholder = tr("seedPh");
+}
+
+function newGame() {
+  const typed = $("seedIn").value.trim();
+  if (typed !== "") {
+    if (validSeed(typed)) seed = Number(typed); else seed = randomSeed();
+    $("seedIn").value = "";
+  } else if (ada.ce_seed() !== 0) {
+    seed = randomSeed();                              // NEW after a game: a fresh random seed
+  }
+  ada.ce_new_game(seed);
+  event("new_game", { seed });
+  drawAll();
+}
+
+// ---- Report (F9): poncelet-report v1 ----
+function fnv1a(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+function boardString() {
+  let s = "";
+  for (let p = 0; p < ada.ce_board_size() ** 2; p++) s += ".xo"[ada.ce_stone_at(p)];
+  return s;
+}
+function buildReport(reason) {
+  const bs = boardString(), side = ada.ce_side_to_move();
+  return {
+    schema: { name: "poncelet-report", version: 1 },
+    stamp: STAMP,
+    engine: { name: "ada-go", version: ada.ce_version(), ada_abi_version: 1 },
+    game: { id: "ada-go", version: STAMP.split(" ")[0] },
+    reason,
+    created_at: new Date().toISOString(),
+    seeds: { master: ada.ce_seed() },
+    test_key: "ada-go/" + reason + "/s" + ada.ce_seed() + "/p0",
+    expected: "",
+    replay: { moves: "" },
+    state_hash: fnv1a(bs + side),
+    state_hash_kind: "js-fnv1a-32 of board string + side (placeholder until the core has a Zobrist hash)",
+    state: { board_size: ada.ce_board_size(), board: bs, to_move: side === 0 ? "b" : "w",
+             stones: { b: ada.ce_stones(0), w: ada.ce_stones(1) }, last_move: ada.ce_last_move() },
+    events, errors,
+    environment: { ua: navigator.userAgent, lang, language: navigator.language,
+                   reduced_motion: matchMedia("(prefers-reduced-motion: reduce)").matches },
+    custom: { board_size: ada.ce_board_size(), komi_x10: ada.ce_komi_x10(), rules: "area",
+              clock_ms: { b: ada.ce_clock(0), w: ada.ce_clock(1) },
+              debug: $("dbgT").checked, mode: "item2-shell",
+              auto: { b: $("autoB").checked, w: $("autoW").checked } },
+  };
+}
+let lastReport = null;
+function writeReport(reason) {
+  const rep = buildReport(reason);
+  lastReport = rep;
+  const name = "ada-go-" + reason + "-" + STAMP.split(" ")[0] + "-s" + ada.ce_seed() + "-p0.json";
+  const url = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 1)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 300000);     // blob URLs stay valid for 5 minutes
+  event("report", { reason, name });
+  return name;
+}
+
+// ---- Version check (D-005): a stale page shows a reload banner ----
+async function checkVersion() {
+  const h = location.hostname;
+  if (location.protocol === "file:") { window.adaGo.versionCheck = "skipped"; return; }
+  const live = h.endsWith("github.io") || h.endsWith("githack.com");
+  const url = live ? "https://raw.githubusercontent.com/" + REPO + "/main/docs/version.txt" : "version.txt";
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const v = (await r.text()).trim();
+    window.adaGo.versionTxt = v;
+    if (v && v !== STAMP) {
+      window.adaGo.versionCheck = "stale";
+      let link = PAGES;
+      try {
+        const c = await (await fetch("https://api.github.com/repos/" + REPO + "/commits?path=docs/index.html&per_page=1")).json();
+        if (c[0] && c[0].sha) link = "https://rawcdn.githack.com/" + REPO + "/" + c[0].sha + "/docs/index.html";
+      } catch (e) { /* keep the Pages link */ }
+      $("reload").href = link;
+      $("banner").classList.add("show");
+    } else {
+      window.adaGo.versionCheck = "match";
+    }
+  } catch (e) {
+    window.adaGo.versionCheck = "error";
+    event("version_check_failed", { message: String(e) });
+  }
+}
+
+// ---- Controls ----
+$("btnNew").onclick = () => newGame();
+$("seedIn").addEventListener("keydown", (e) => { if (e.key === "Enter") newGame(); });
+$("btnReport").onclick = () => writeReport("f9");
+document.addEventListener("keydown", (e) => { if (e.key === "F9") { e.preventDefault(); writeReport("f9"); } });
+for (const [id, key, dflt] of [["autoB", "autoB", true], ["autoW", "autoW", true], ["dbgT", "debug", false]]) {
+  $(id).checked = store.get(key, dflt);
+  $(id).onchange = () => { store.set(key, $(id).checked); event("toggle", { id, on: $(id).checked }); };
+}
+document.querySelectorAll(".flag").forEach((f) => { f.onclick = () => { lang = f.dataset.lang; store.set("lang", lang); event("lang", { lang }); drawAll(); }; });
+window.addEventListener("error", (e) => errors.push({ kind: "js", message: String(e.message), file: e.filename, line: e.lineno }));
+
+window.adaGo = {
+  stamp: STAMP, ready: false, versionCheck: "pending", wasmBytes: 0,
+  exports: () => ada, redraw: () => drawAll(), report: () => buildReport("smoke"), lastReport: () => lastReport,
+  seed: () => seed, lang: () => lang,
+};
+(async () => {
+  try {
+    window.adaGo.wasmBytes = await loadAda();
+  } catch (e) {
+    errors.push({ kind: "wasm", message: String(e) });
+    $("stText").textContent = "Could not load the Ada module: " + e;
+    console.error("wasm load failed", e);
+    return;
+  }
+  ada.ce_new_game(seed);
+  drawAll();
+  window.adaGo.ready = true;
+  event("ready");
+  checkVersion();
+})();
+</script>
+</body>
+</html>
