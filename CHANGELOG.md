@@ -1,0 +1,7 @@
+# Changelog
+
+Status notes moved from the README. Newer releases go at the top.
+
+## v0.6
+
+Status: **v0.6** (items 1–4 of the v0.6 plan: a Fast test mode, earlier expansion and progressive widening, heavier playouts, and a move fitness function). The Ada core plays legal Go on 9×9, 13×13 or 19×19 (default 19×19) with simple ko plus positional superko, scores two passes by area with komi (e.g. `B+12.5`), and writes a Black and a White game file at the end and on Pause. Auto sides are played by an **MCTS/UCT** search (integer only, fixed node pool) running in a Web Worker: a leaf expands at 1 visit, children are ordered by fitness under progressive widening, and playouts prefer atari capture or escape, else a K=8 fitness roulette that skips self-atari. The move played is still the most visited root child. The **Think** box sets playouts per move (default 1000, or `?playouts=N`); the 10-minute clock caps it. **Debug** stays at 8 playouts, unpaced, for fast smokes. **Fast** (`?fast=1`) is 250 playouts, unpaced, no clock cap (a 19×19 game in about 15–20 s). **`?engine=fit`** plays the highest-Fit legal move with no playouts. Debug wins if Debug and Fast are both on. The engine box and the side files show playouts, win rate, fitness and the top candidates. Not yet: dead-stone marking (stones are scored as they stand), time use beyond a simple budget and resignation (item 9), self-play tooling (item 10), RAVE/AMAF, tree reuse.
